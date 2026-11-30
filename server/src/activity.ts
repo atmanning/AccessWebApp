@@ -101,6 +101,10 @@ function classify(req: Request, status: number, path: string): Match | null {
   if (path === "/api/auth/login" && m === "POST") return ok ? { action: "login" } : status === 401 || status === 403
         ? { action: "login_failed", detail: typeof body.email === "string" ? `${body.email.slice(0, 254)}${status === 403 ? " (suspended account)" : ""}` : null }
         : null;
+  if (path === "/api/auth/google/callback") {
+    const g = (req as Request & { googleSignIn?: "new" | "existing" }).googleSignIn;
+    return g ? { action: g === "new" ? "register" : "login", detail: "with Google" } : null;
+  }
   if (path === "/api/auth/logout" && m === "POST") return { action: "logout" };
   if (path === "/api/auth/accept-policy" && m === "POST") return ok ? { action: "accept_policy", detail: typeof body.version === "string" ? `version ${body.version.slice(0, 40)}` : null } : null;
   if (!ok) return null;

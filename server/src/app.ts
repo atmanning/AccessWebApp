@@ -12,6 +12,7 @@ import { adminCheck, adminRouter } from "./admin.js";
 import { createPlans, planGate } from "./plans.js";
 import { createBilling, type BillingOptions } from "./billing.js";
 import { aiRouter, type AiOptions } from "./ai.js";
+import { googleRouter, type GoogleOptions } from "./google.js";
 import { projectsRouter, publicRouter, type ImportAccess } from "./projects.js";
 import { connectionsRouter, type ConnectionsOptions } from "./connections.js";
 import { imagesRouter, publicImagesRouter, type ImageOptions } from "./images.js";
@@ -37,6 +38,8 @@ export interface AppOptions {
   contact?: string | null;
   /** Stripe, for the Advanced plan (STRIPE_SECRET_KEY…); without it, only the admin can turn features on. */
   billing?: BillingOptions;
+  /** Sign in with Google (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET); off without them. */
+  google?: GoogleOptions;
   /** The AI assistant (ANTHROPIC_API_KEY…); off without a key. */
   ai?: AiOptions;
 }
@@ -87,7 +90,8 @@ export function createApp(opts: AppOptions) {
   app.get("/api/health", (_req, res) => res.json({ ok: true }));
   const version: VersionInfo = opts.version ?? { commit: null, builtAt: null, startedAt: new Date().toISOString() };
   app.get("/api/version", (_req, res) => res.json(version));
-  app.use("/api/auth", authRouter(opts.db, { secureCookies: opts.secureCookies, isAdmin, contact: opts.contact ?? null }));
+  if (opts.google) app.use("/api/auth/google", googleRouter(opts.db, { ...opts.google, secureCookies: opts.secureCookies, contact: opts.contact ?? null }));
+  app.use("/api/auth", authRouter(opts.db, { secureCookies: opts.secureCookies, isAdmin, contact: opts.contact ?? null, google: !!opts.google }));
   app.use("/api/admin", adminRouter(opts.db, { isAdmin, logDays, log: activityLog, plans, billing: billingOpts, priceLabel: billing.price, exportAccdb: opts.exportAccdb }));
   app.use("/api/billing", billing.router);
   // Advanced features (sharing, public links, MySQL, Access files) for people whose plan has them.

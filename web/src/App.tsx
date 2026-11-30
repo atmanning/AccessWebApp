@@ -230,8 +230,17 @@ function AuthScreen({ onSignedIn, onBack }: { onSignedIn: (u: UserInfo) => void;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [agreed, setAgreed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Back from Google with a problem (?signin_error=…): show it once, and tidy the address.
+  const [error, setError] = useState<string | null>(() => {
+    const e = new URLSearchParams(window.location.search).get("signin_error");
+    if (e) window.history.replaceState(null, "", window.location.pathname);
+    return e ? e.slice(0, 300) : null;
+  });
   const [busy, setBusy] = useState(false);
+  const [google, setGoogle] = useState(false);
+  useEffect(() => {
+    api.policyInfo().then((p) => setGoogle(!!p.google), () => undefined);
+  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -262,6 +271,25 @@ function AuthScreen({ onSignedIn, onBack }: { onSignedIn: (u: UserInfo) => void;
           </div>
         </div>
         <h1>{mode === "signin" ? "Sign in" : "Create account"}</h1>
+        {google && (
+          <>
+            <a className="google-button wide" href="/api/auth/google">
+              Continue with Google
+            </a>
+            {mode === "register" && (
+              <div className="small muted auth-google-note">
+                With Google there's no password to remember. You'll be asked to agree to the{" "}
+                <a href="/policy" target="_blank" rel="noopener">
+                  {POLICY_TITLE}
+                </a>{" "}
+                as your account opens.
+              </div>
+            )}
+            <div className="auth-or">
+              <span>or {mode === "signin" ? "sign in" : "sign up"} with email</span>
+            </div>
+          </>
+        )}
         {mode === "register" && (
           <label>
             Name

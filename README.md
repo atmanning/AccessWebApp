@@ -238,6 +238,19 @@ or every month; default 10, once). A free request is used only when it gives an 
 turning it on for someone, or being an admin) it's included up to a daily limit per person (default 50, or
 `AI_DAILY_LIMIT` until set on the Plans tab). When the free requests run out, the dialog offers the plan.
 
+## Sign in with Google
+
+"Continue with Google" on the sign-in and sign-up pages is on when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are
+set. To get them: Google Cloud Console → APIs & Services → **OAuth consent screen** (External; app name, support email;
+scopes `openid`, `email`, `profile`), then **Credentials → Create credentials → OAuth client ID** → Web application,
+with **Authorized redirect URI** `https://<your site>/api/auth/google/callback` (add each address people use, e.g. the
+onrender.com one and your own domain). Put the two values in Render's Environment settings and redeploy.
+
+The first Google sign-in makes an account (no password; the Usage Policy is agreed to as it opens). An existing account
+with the same verified email is linked, and its password keeps working. Suspended accounts can't sign in this way
+either. Behind an unusual proxy, `GOOGLE_REDIRECT_BASE` (e.g. `https://db.example.com`) fixes the address Google sends
+people back to.
+
 ## Sharing
 
 The owner clicks **Share** (title bar, or File → Share) to add people by the email they registered with, as **Can view**

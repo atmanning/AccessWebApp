@@ -182,6 +182,11 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX support_copies_user ON support_copies (user_id, created_at);
   `,
+  // 14: Sign in with Google: the Google account's id (an account made with Google has no password)
+  `
+  ALTER TABLE users ADD COLUMN google_sub TEXT;
+  CREATE UNIQUE INDEX users_google_sub ON users (google_sub) WHERE google_sub IS NOT NULL;
+  `,
 ];
 
 export function openDatabase(file: string): DB {

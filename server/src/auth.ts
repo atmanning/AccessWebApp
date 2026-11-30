@@ -69,24 +69,24 @@ export function suspendedMessage(contact: string | null) {
   return `This account has been suspended for breaking the Usage Policy.${contact ? ` If you think this is a mistake, contact ${contact}.` : ""}`;
 }
 
-export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u: UserInfo) => boolean; contact?: string | null }) {
+/** Signs someone in: a new session and its cookie. */
+export function createSession(db: DB, res: Response, userId: string, secure: boolean) {
+  const token = crypto.randomBytes(32).toString("base64url");
+  const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
+  db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").run(sha256(token), userId, expires.toISOString());
+  res.cookie(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure, expires, path: "/" });
+}
+
+/** An account made with Google has no password of its own. */
+export const NO_PASSWORD = "google";
+
+export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u: UserInfo) => boolean; contact?: string | null; google?: boolean }) {
   const router = Router();
   const limiter = rateLimit(20, 15 * 60 * 1000);
   /** Admins see a link to the site admin page. */
   const withAdmin = (u: UserInfo): UserInfo => (opts.isAdmin?.(u) ? { ...u, admin: true } : u);
 
-  function startSession(res: Response, userId: string) {
-    const token = crypto.randomBytes(32).toString("base64url");
-    const expires = new Date(Date.now() + SESSION_DAYS * 86400_000);
-    db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").run(sha256(token), userId, expires.toISOString());
-    res.cookie(SESSION_COOKIE, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: opts.secureCookies,
-      expires,
-      path: "/",
-    });
-  }
+  const startSession = (res: Response, userId: string) => createSession(db, res, userId, opts.secureCookies);
 
   router.post("/register", limiter, async (req, res) => {
     const body = registerSchema.parse(req.body);
@@ -112,6 +112,10 @@ export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u:
       | undefined;
     // Hash even when the user doesn't exist so response time doesn't reveal which emails are registered.
     const ok = row ? await verifyPassword(body.password, row.password_hash) : (await hashPassword(body.password), false);
+    if (row && row.password_hash === NO_PASSWORD) {
+      res.status(401).json({ error: "This account signs in with Google. Use Continue with Google.", code: "google" });
+      return;
+    }
     if (!row || !ok) {
       res.status(401).json({ error: "Email or password is incorrect." });
       return;
@@ -146,7 +150,7 @@ export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u:
 
   // The policy's version and who to contact (shown in it), for the sign-up page and /policy.
   router.get("/policy", (_req, res) => {
-    res.json({ version: POLICY_VERSION, contact: opts.contact ?? null });
+    res.json({ version: POLICY_VERSION, contact: opts.contact ?? null, google: !!opts.google });
   });
 
   router.get("/me", (req, res) => {

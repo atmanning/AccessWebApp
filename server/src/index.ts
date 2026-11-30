@@ -65,6 +65,18 @@ const app = createApp({
     priceId: env.STRIPE_PRICE_ID || null,
     mode: env.STRIPE_SECRET_KEY ? (/^(sk|rk)_live_/.test(env.STRIPE_SECRET_KEY) ? "live" : "test") : null,
   },
+  // Sign in with Google; off unless both are set (Google Cloud Console → APIs & Services → Credentials).
+  ...(env.GOOGLE_CLIENT_ID?.trim() && env.GOOGLE_CLIENT_SECRET?.trim()
+    ? {
+        google: {
+          clientId: env.GOOGLE_CLIENT_ID.trim(),
+          clientSecret: env.GOOGLE_CLIENT_SECRET.trim(),
+          // Google sends people back to the address they signed in from (both must be in the console);
+          // GOOGLE_REDIRECT_BASE fixes it when the server can't tell (behind an unusual proxy).
+          publicUrl: env.GOOGLE_REDIRECT_BASE?.trim() || undefined,
+        },
+      }
+    : {}),
   // The AI assistant (describe a query or a database); off without a key.
   ai: {
     apiKey: env.ANTHROPIC_API_KEY?.trim() || null,

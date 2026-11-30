@@ -130,7 +130,7 @@ export const api = {
   login: (email: string, password: string) => call<{ user: UserInfo }>("POST", "/api/auth/login", { email, password }),
   register: (name: string, email: string, password: string, acceptPolicy: boolean) =>
     call<{ user: UserInfo }>("POST", "/api/auth/register", { name, email, password, acceptPolicy }),
-  policyInfo: () => call<{ version: string; contact: string | null }>("GET", "/api/auth/policy"),
+  policyInfo: () => call<{ version: string; contact: string | null; google?: boolean }>("GET", "/api/auth/policy"),
   acceptPolicy: (version: string) => call<{ user: UserInfo }>("POST", "/api/auth/accept-policy", { version }),
   logout: () => call<{ ok: true }>("POST", "/api/auth/logout", {}),
 

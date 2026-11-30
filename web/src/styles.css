@@ -1093,3 +1093,11 @@ button.props-tab.active { background: #fff; font-weight: 600; }
 .datasheet td.req-cell { background: #fdeeee; }
 /* Design View: a read-only (Locked) field shows a small lock. */
 .fd-ctl.is-locked::after { content: "🔒"; position: absolute; right: 2px; top: 1px; font-size: 10px; line-height: 1; opacity: 0.8; pointer-events: none; }
+
+/* Sign in: Continue with Google. */
+.google-button { display: flex; align-items: center; justify-content: center; gap: 8px; height: 40px; border: 1px solid #c8ccd2; border-radius: 6px; background: #fff; color: #1f1f1f; font-weight: 600; text-decoration: none; box-sizing: border-box; }
+.google-button:hover { background: #f6f7f9; border-color: #a9afb8; }
+.google-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.auth-google-note { margin-top: -4px; }
+.auth-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
