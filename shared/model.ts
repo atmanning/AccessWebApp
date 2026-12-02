@@ -604,6 +604,12 @@ export const linkedTableSchema = z.object({
   sourceId: id.optional(),
   sourceName: z.string().max(64).optional(),
   sourceProjectName: z.string().max(200).optional(),
+  /** Google Sheets link (read-only): the sheet's address (with its tab), shared with anyone with the link. */
+  sheetUrl: z.string().max(500).optional(),
+  /** Whether the sheet's first row holds the column names (default yes). */
+  sheetHeader: z.boolean().optional(),
+  /** The sheet's name when it was linked, for messages. */
+  sheetTitle: z.string().max(200).optional(),
   /**
    * MySQL link: the table's foreign keys, read from the server when it was linked, so Query Design
    * can join linked tables and the Relationships window can show them. Unset = not read yet.
@@ -621,6 +627,9 @@ export const linkedTableSchema = z.object({
     .optional(),
 });
 export type LinkedTable = z.infer<typeof linkedTableSchema>;
+
+/** True when a link reads a Google Sheet. */
+export const isSheetLink = (l: LinkedTable): l is LinkedTable & { sheetUrl: string } => !!l.sheetUrl;
 
 /** True when a link points at another database in this app rather than MySQL. */
 export const isAppLink = (l: LinkedTable): l is LinkedTable & { sourceProject: string; sourceKind: "table" | "query"; sourceId: string } =>

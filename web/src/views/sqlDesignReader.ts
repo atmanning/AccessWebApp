@@ -10,6 +10,7 @@ import { isPublicViewing, loadAppLink, loadLinkedTables, PUBLIC_LINK_MESSAGE } f
 import { tokenize } from "../engine/accessSql";
 import { designSql, type QueryDesign } from "../engine/queryDesign";
 import { sqlToDesign } from "../engine/sqlToDesign";
+import { loadSheetLink } from "../engine/sheets";
 
 export type SqlReadState =
   | { status: "reading" }
@@ -30,7 +31,7 @@ export function sourceFieldNames(doc: ProjectDoc, projectId: string, name: strin
   const link = doc.linkedTables?.find((l) => l.name.toLowerCase() === n);
   const query = !link ? doc.queries.find((q) => q.name.toLowerCase() === n) : undefined;
   if (!link && !query) return null;
-  const key = link ? `${projectId}:link:${link.id}:${link.remoteTable ?? link.sourceId}` : `${projectId}:query:${query!.id}:${query!.sql}`;
+  const key = link ? `${projectId}:link:${link.id}:${link.remoteTable ?? link.sourceId ?? link.sheetUrl}` : `${projectId}:query:${query!.id}:${query!.sql}`;
   let p = fieldCache.get(key);
   if (!p) {
     if (link) {
@@ -38,7 +39,9 @@ export function sourceFieldNames(doc: ProjectDoc, projectId: string, name: strin
         ? Promise.reject(new Error(PUBLIC_LINK_MESSAGE))
         : link.connectionId && link.remoteTable
           ? api.remoteRows(projectId, link.connectionId, link.remoteTable, 0, 1).then((r) => r.columns.map((col, i) => ({ id: `c${i}`, name: col })))
-          : loadAppLink(link).then((d) => d.table.fields.map((f) => ({ id: f.id, name: f.name })));
+          : link.sheetUrl
+            ? loadSheetLink(link).then((d) => d.table.fields.map((f) => ({ id: f.id, name: f.name })))
+            : loadAppLink(link).then((d) => d.table.fields.map((f) => ({ id: f.id, name: f.name })));
     } else {
       const q = query!;
       p = loadLinkedTables(doc, projectId, q.sql)

@@ -22,6 +22,7 @@ const GROUPS: { group: ObjectKind; kinds: ObjectKind[] }[] = [
 
 function linkTitle(l: LinkedTable | undefined) {
   if (!l) return undefined;
+  if (l.sheetUrl) return `Linked Google Sheet${l.sheetTitle ? ` '${l.sheetTitle}'` : ""} (read-only)`;
   if (isAppLink(l)) return `Linked ${l.sourceKind} '${l.sourceName}' from the database '${l.sourceProjectName}'`;
   return `Linked MySQL table '${l.remoteTable}'`;
 }

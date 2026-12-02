@@ -12,6 +12,7 @@ import { adminCheck, adminRouter } from "./admin.js";
 import { createPlans, planGate } from "./plans.js";
 import { createBilling, type BillingOptions } from "./billing.js";
 import { aiRouter, type AiOptions } from "./ai.js";
+import { sheetsRouter, type SheetsOptions } from "./sheets.js";
 import { googleRouter, type GoogleOptions } from "./google.js";
 import { projectsRouter, publicRouter, type ImportAccess } from "./projects.js";
 import { connectionsRouter, type ConnectionsOptions } from "./connections.js";
@@ -42,6 +43,8 @@ export interface AppOptions {
   google?: GoogleOptions;
   /** The AI assistant (ANTHROPIC_API_KEY…); off without a key. */
   ai?: AiOptions;
+  /** Reading Google Sheets shared with anyone with the link (tests pass a fake fetch). */
+  sheets?: SheetsOptions;
 }
 
 export function createApp(opts: AppOptions) {
@@ -97,6 +100,7 @@ export function createApp(opts: AppOptions) {
   // Advanced features (sharing, public links, MySQL, Access files) for people whose plan has them.
   app.use("/api/ai", aiRouter(opts.db, plans, opts.ai ?? { apiKey: null, model: "", dailyLimit: 0 }));
   app.use(planGate(opts.db, plans));
+  app.use("/api/sheets", sheetsRouter(opts.sheets));
   app.use("/api/projects/:id/connections", connectionsRouter(opts.db, opts.connections));
   app.use("/api/projects/:id/images", imagesRouter(opts.db, opts.images ?? { maxBytesPerProject: 200 * 1024 * 1024 }));
   app.use("/api/public/:id/images", publicImagesRouter(opts.db));

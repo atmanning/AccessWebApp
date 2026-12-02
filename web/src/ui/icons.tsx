@@ -191,6 +191,14 @@ export const TextFileIcon = svg(
     <path d="M5 7h6M5 9h6M5 11h6" stroke="#888" />
   </>,
 );
+/** An online spreadsheet (a green sheet with a grid). */
+export const SpreadsheetIcon = svg(
+  <>
+    <path d="M3 1.5h7l3 3v10H3z" fill="#fff" stroke="#1e7e45" />
+    <path d="M5 7h6v5.5H5z" fill="#e3f3e8" stroke="#1e7e45" strokeWidth="0.8" />
+    <path d="M5 9h6M5 11h6M8 7v5.5" stroke="#1e7e45" strokeWidth="0.8" />
+  </>,
+);
 export const ImportIcon = svg(
   <>
     <path d="M3 1.5h7l3 3v10H3z" fill="#fff" stroke="#555" />

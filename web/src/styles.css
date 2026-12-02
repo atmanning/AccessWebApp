@@ -1101,3 +1101,7 @@ button.props-tab.active { background: #fff; font-weight: 600; }
 .auth-google-note { margin-top: -4px; }
 .auth-or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 .auth-or::before, .auth-or::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+
+/* Get External Data - Google Sheets: the address box */
+.sheet-url { display: flex; gap: 8px; margin: 6px 0 10px; }
+.sheet-url .text-input { flex: 1; min-width: 0; }

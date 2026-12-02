@@ -102,7 +102,7 @@ export function Workspace(props: {
   const [status, setStatusState] = useState<{ message: string; kind: StatusKind }>({ message: "Ready", kind: "info" });
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [backstage, setBackstage] = useState(false);
-  const [importing, setImporting] = useState(false);
+  const [importing, setImporting] = useState<false | "file" | "sheet">(false);
   // A server error while working on this database: the owner can send the admins a copy.
   const [serverError, setServerError] = useState<{ message: string; what: string } | null>(null);
   useEffect(() => {
@@ -888,7 +888,8 @@ export function Workspace(props: {
                   setStatus("Add actions with Add New Action, then Save. Open the macro from the Navigation Pane to run it.");
                 },
             createLabels: readOnly ? undefined : () => (doc.tables.length || doc.queries.length ? setNewLabels(true) : setStatus("Create a table first.", "error")),
-            importText: publicView ? undefined : () => setImporting(true),
+            importText: publicView ? undefined : () => setImporting("file"),
+            googleSheets: publicView || readOnly ? undefined : () => setImporting("sheet"),
             importAccess: publicView ? undefined : () => accessInput.current?.click(),
             copy: selection && !publicView ? () => copySelected() : undefined,
             paste: readOnly ? undefined : paste,
@@ -968,7 +969,7 @@ export function Workspace(props: {
                   {t.key === activeKey && <TabContent tab={t} refreshKey={refreshKey} />}
                 </div>
               ))}
-              {!tabs.length && <EmptyWorkspace onCreateTable={() => createTable(false)} onImport={() => setImporting(true)} />}
+              {!tabs.length && <EmptyWorkspace onCreateTable={() => createTable(false)} onImport={() => setImporting("file")} />}
             </div>
           </section>
         </div>
@@ -1028,7 +1029,7 @@ export function Workspace(props: {
             onSignOut={signOut}
           />
         )}
-        {importing && <ImportCsvDialog onClose={() => setImporting(false)} />}
+        {importing && <ImportCsvDialog source={importing} onClose={() => setImporting(false)} />}
         {aiDialog === "query" && <AskQueryDialog onClose={() => setAiDialog(null)} />}
         {aiDialog === "tables" && (
           <DescribeDatabaseDialog

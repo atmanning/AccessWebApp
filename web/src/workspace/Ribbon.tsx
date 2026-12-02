@@ -36,6 +36,7 @@ import {
   SqlIcon,
   TableIcon,
   TextFileIcon,
+  SpreadsheetIcon,
   TotalsIcon,
   ConsoleIcon,
   CopyIcon,
@@ -97,6 +98,7 @@ export interface RibbonActions {
   /** Home → Scan Tags: the scan station. */
   scanTags?: () => void;
   importText?: () => void;
+  googleSheets?: () => void;
   importAccess?: () => void;
   copy?: () => void;
   paste?: () => void;
@@ -398,6 +400,7 @@ export function Ribbon({ tab, commands, actions }: { tab: Tab | null; commands: 
             <Group label="Import & Link">
               <Big icon={<ImportAccessIcon size={32} />} label="Access" onClick={actions.importAccess} title="Import tables and queries from an Access database (.accdb, .mdb)" />
               <Big icon={<ImportIcon size={32} />} label="Text File" onClick={actions.importText} title="Import a CSV or text file into a new table" />
+              <Big icon={<SpreadsheetIcon size={32} />} label="Google Sheets" onClick={actions.googleSheets} title="Link to or import a Google Sheet that's shared with anyone with the link" />
             </Group>
             <Group label="Other Databases">
               <Big icon={<OtherDbIcon size={32} />} label="Import Objects" onClick={actions.otherDbImport} title="Copy tables and queries from another of your databases, or one shared with you" />

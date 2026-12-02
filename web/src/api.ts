@@ -1,3 +1,4 @@
+import type { SheetCsv } from "../../shared/sheets";
 import type {
   ConnectionInfo,
   ConnectionInput,
@@ -171,6 +172,9 @@ export const api = {
   adminSuspend: (id: string, reason: string) => call<{ ok: true }>("POST", `/api/admin/users/${encodeURIComponent(id)}/suspend`, { reason }),
   adminUnsuspend: (id: string) => call<{ ok: true }>("POST", `/api/admin/users/${encodeURIComponent(id)}/unsuspend`, {}),
   adminActivityCsvUrl: (f: AdminActivityFilter) => `/api/admin/activity.csv?${activityParams(f)}`,
+
+  // Google Sheets shared with anyone with the link
+  sheetCsv: (url: string, fresh = false) => call<SheetCsv>("POST", "/api/sheets/csv", { url, fresh }),
 
   // The AI assistant
   aiStatus: () => call<AiStatus>("GET", "/api/ai/status"),

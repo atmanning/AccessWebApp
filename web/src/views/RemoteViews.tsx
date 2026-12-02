@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isAppLink, type CellValue, type ConnectionInfo, type Field, type LinkedTable, type RemoteRows, type SqlRunResult } from "../../../shared/model";
+import { isAppLink, isSheetLink, type CellValue, type ConnectionInfo, type Field, type LinkedTable, type RemoteRows, type SqlRunResult } from "../../../shared/model";
 import { api } from "../api";
 import { isPublicViewing, loadAppLink, PUBLIC_LINK_MESSAGE, type AppLinkData } from "../engine/linked";
+import { loadSheetLink, type SheetData } from "../engine/sheets";
 import { ComboBox } from "../ui/ComboBox";
 import { useCommands, useWorkspace } from "../workspace/context";
 import { exportCsv } from "../workspace/csv";
@@ -9,9 +10,101 @@ import { Datasheet, type DatasheetHandle } from "./Datasheet";
 
 const PAGE = 500;
 
-/** A linked table: from MySQL, or from another database here. */
+/** A linked table: from MySQL, from another database here, or from a Google Sheet. */
 export function LinkedTableView({ link, tabKey }: { link: LinkedTable; tabKey: string }) {
+  if (isSheetLink(link)) return <SheetLinkedView link={link} tabKey={tabKey} />;
   return isAppLink(link) ? <AppLinkedView link={link} tabKey={tabKey} /> : <MySqlLinkedView link={link} tabKey={tabKey} />;
+}
+
+/** A linked Google Sheet: read-only, current as of the last read (Refresh reads it again). */
+function SheetLinkedView({ link, tabKey }: { link: LinkedTable & { sheetUrl: string }; tabKey: string }) {
+  const ws = useWorkspace();
+  const [data, setData] = useState<SheetData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [reload, setReload] = useState(0);
+  const grid = useRef<DatasheetHandle>(null);
+  const sheetName = data?.title ?? link.sheetTitle ?? "Google Sheet";
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    if (isPublicViewing()) {
+      setError(PUBLIC_LINK_MESSAGE);
+      setLoading(false);
+      return;
+    }
+    loadSheetLink(link, reload > 0).then(
+      (d) => {
+        if (cancelled) return;
+        setData(d);
+        setError(null);
+        ws.setStatus(`Linked Google Sheet '${d.title ?? link.name}': ${d.table.rows.length.toLocaleString()} record(s), read-only.` + (d.notes.length ? " " + d.notes.join(" ") : ""));
+      },
+      (e) => !cancelled && (setError((e as Error).message), setData(null)),
+    ).finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [link.sheetUrl, link.sheetHeader, reload]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const fields = data?.table.fields ?? [];
+  const columns = useMemo(
+    () =>
+      fields.map((f) => ({
+        key: f.id,
+        label: f.name,
+        field: f,
+        readOnly: true,
+        readOnlyReason: "Linked from Google Sheets. Change the data in the sheet (then Refresh), or import the sheet to get your own copy.",
+      })),
+    [data], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const getValue = useCallback((r: number, c: number) => data?.table.rows[r]?.[fields[c]?.id] ?? null, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useCommands(tabKey, {
+    sortAsc: () => grid.current?.sort("ASC"),
+    sortDesc: () => grid.current?.sort("DESC"),
+    removeSort: () => grid.current?.sort(null),
+    find: () => grid.current?.focusFind(),
+    exportText: () => data && exportCsv(link.name, fields.map((f) => f.name), data.table.rows.map((r) => fields.map((f) => r[f.id] ?? null)), fields),
+  });
+
+  const openSheet = () => window.open(link.sheetUrl, "_blank", "noopener");
+
+  if (error) {
+    return (
+      <div className="query-error">
+        <strong>Couldn't read the linked Google Sheet '{link.name}'.</strong>
+        <p>{error}</p>
+        <button onClick={() => setReload((n) => n + 1)}>Try again</button> <button onClick={openSheet}>Open the sheet</button>
+      </div>
+    );
+  }
+  if (!data) return <div className="empty-view">{loading ? "Reading the Google Sheet…" : ""}</div>;
+  return (
+    <div className="linked-view">
+      <div className="linked-bar">
+        <span>
+          Linked Google Sheet <strong>{sheetName}</strong> · {data.table.rows.length.toLocaleString()} record(s) · read-only
+        </span>
+        <span className="spacer" />
+        <button onClick={openSheet} title="Open the sheet in Google Sheets in a new browser tab">Open in Google Sheets</button>
+        <button disabled={loading} onClick={() => setReload((n) => n + 1)} title="Read the sheet again for the latest data">Refresh</button>
+      </div>
+      <Datasheet
+        key={reload}
+        ref={grid}
+        columns={columns}
+        rowCount={data.table.rows.length}
+        getValue={getValue}
+        rowKey={(r) => String(data.table.rows[r]._id)}
+        editable={false}
+        emptyMessage="This sheet has no records."
+        onStatus={ws.setStatus}
+      />
+    </div>
+  );
 }
 
 /** A table or query linked from another database: read-only, live (Refresh re-reads it). */

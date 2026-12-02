@@ -1,12 +1,14 @@
 /**
  * Loads the linked tables a query uses, so local queries can join them with local tables:
  * - MySQL links: rows fetched through the server (up to LINKED_ROW_LIMIT per table);
- * - links to another database here: its table, or its query's results (run in that database).
+ * - links to another database here: its table, or its query's results (run in that database);
+ * - Google Sheets shared with anyone with the link: read as CSV, typed by guessing.
  */
-import { isAppLink, type Field, type LinkedTable, type ProjectDoc, type ProjectRecord, type TableDef } from "../../../shared/model";
+import { isAppLink, isSheetLink, type Field, type LinkedTable, type ProjectDoc, type ProjectRecord, type TableDef } from "../../../shared/model";
 import { api, ApiError } from "../api";
 import { tokenize } from "./accessSql";
 import { runQuery } from "./engine";
+import { loadSheetLink } from "./sheets";
 import { isActionType, queryTypeOf } from "./statements";
 
 export const LINKED_ROW_LIMIT = 10_000;
@@ -152,6 +154,16 @@ export async function loadLinkedTables(doc: ProjectDoc, projectId: string, sql: 
   const notes: string[] = [];
   const tables = await Promise.all(
     used.map(async (link): Promise<TableDef> => {
+      if (isSheetLink(link)) {
+        checkPublic(link.name);
+        try {
+          const data = await loadSheetLink(link);
+          notes.push(...data.notes);
+          return data.table;
+        } catch (e) {
+          throw new Error(`Linked sheet '${link.name}': ${(e as Error).message}`);
+        }
+      }
       if (!isAppLink(link)) return loadMySqlLink(link, projectId, notes);
       try {
         const data = await loadAppLink(link, cache, depth);
