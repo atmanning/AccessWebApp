@@ -10,6 +10,7 @@ import {
   type TableDef,
 } from "../../../shared/model";
 import { convertValue } from "../engine/values";
+import { outputNamesOf, renameColumnInExpr, renameColumnInSql, renameSourceInExpr, renameSourceInSql, sourcesOf } from "../engine/renameRefs";
 
 export const newId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
 
@@ -89,10 +90,18 @@ export function renameObject(doc: ProjectDoc, kind: ObjectKind, id: string, name
   if (!obj) return;
   const old = obj.name;
   obj.name = name;
-  // Tables and saved queries can both be sources in a query's design.
-  if (kind === "table" || kind === "query") {
+  // Tables, linked tables and saved queries can all be sources in a query (Name AutoCorrect).
+  if (kind === "table" || kind === "query" || kind === "linked") {
     for (const q of doc.queries) {
+      q.sql = renameSourceInSql(q.sql, old, name);
       if (!q.design) continue;
+      if (q.design.target === old) q.design.target = name;
+      for (const c of q.design.columns) {
+        if (c.expr || !c.table) c.field = renameSourceInExpr(c.field, old, name);
+        if (c.criteria) c.criteria = renameSourceInExpr(c.criteria, old, name);
+        if (c.or) c.or = c.or.map((x) => renameSourceInExpr(x, old, name));
+        if (c.updateTo) c.updateTo = renameSourceInExpr(c.updateTo, old, name);
+      }
       for (const j of q.design.joins ?? []) {
         if (j.t1 === old) j.t1 = name;
         if (j.t2 === old) j.t2 = name;
@@ -132,55 +141,120 @@ export function dependents(doc: ProjectDoc, kind: ObjectKind, id: string): strin
 
 export function renameField(doc: ProjectDoc, table: TableDef, fieldId: string, name: string) {
   const f = table.fields.find((x) => x.id === fieldId);
-  if (!f) return;
+  if (!f || f.name === name) return;
   const old = f.name;
   f.name = name;
+  renameColumnEverywhere(doc, { kind: "table", id: table.id, name: table.name }, old, name);
+}
+
+/** The fields a table or query (by lower-case name) is known to have, for telling whether an unqualified name could be theirs. */
+function columnsOf(doc: ProjectDoc, lower: string): string[] {
+  const t = doc.tables.find((x) => x.name.toLowerCase() === lower);
+  if (t) return t.fields.map((x) => x.name);
+  const q = doc.queries.find((x) => x.name.toLowerCase() === lower);
+  if (q) return outputNamesOf(q.sql).filter((n): n is string => !!n);
+  return [];
+}
+
+/**
+ * Name AutoCorrect: a field of a table (or an output column of a query) was renamed from `old` to
+ * `name`. Updates everything that refers to it: queries' SQL, design grids, expressions and
+ * criteria; forms and reports based on it (bound controls, calculated controls, grouping, sorting,
+ * charts, label templates); combo boxes, list boxes and lookup fields that list it; subform links.
+ * A query that shows the field under its own name passes the rename on to whatever is based on it.
+ */
+export function renameColumnEverywhere(doc: ProjectDoc, source: { kind: "table" | "query"; id: string; name: string }, old: string, name: string, seen = new Set<string>()) {
+  if (seen.has(source.id) || seen.size > 50) return;
+  seen.add(source.id);
+  const isSource = (s?: { kind: string; id: string }) => s?.kind === source.kind && s?.id === source.id;
+  const otherHas = (lower: string, col: string) => columnsOf(doc, lower).some((c) => c.toLowerCase() === col.toLowerCase());
+
   for (const o of [...doc.forms, ...doc.reports]) {
-    if (o.source?.kind === "table" && o.source?.id === table.id) {
+    const bound = isSource(o.source);
+    const expr = (e: string | undefined) => (e && bound ? renameColumnInExpr(e, old, name, { qualifiers: [source.name], unqualified: true }) : e);
+    if (bound) {
       o.columns = o.columns.map((c) => (c === old ? name : c));
       if ("groupBy" in o && o.groupBy === old) o.groupBy = name;
       if ("sortBy" in o && o.sortBy === old) o.sortBy = name;
-      // A designed report's grouping and sorting.
       if ("layout" in o && o.layout && "groups" in o.layout) {
-        for (const g of o.layout.groups) if (g.field === old) g.field = name;
-        for (const x of o.layout.sorts) if (x.field === old) x.field = name;
+        for (const g of o.layout.groups) g.field = g.field === old ? name : renameColumnInExpr(g.field, old, name, { unqualified: true });
+        for (const x of o.layout.sorts) x.field = x.field === old ? name : renameColumnInExpr(x.field, old, name, { unqualified: true });
       }
-      if ("layout" in o && o.layout) {
-        for (const c of o.layout.controls) {
-          if (c.field === old) {
-            if (c.label === old) c.label = name;
-            if (c.type === "checkbox" && c.caption === old) c.caption = name;
-            c.field = name;
-          }
+      if ("labels" in o && o.labels) for (const line of o.labels.lines) line.text = renameColumnInExpr(line.text, old, name, { unqualified: true, bracketsOnly: true });
+      if ("layout" in o && o.layout && "chart" in o.layout && o.layout.chart) {
+        const ch = o.layout.chart;
+        if (ch.category === old) ch.category = name;
+        for (const se of ch.series) {
+          if (se.field === old) se.field = name;
+          if (se.label === old) se.label = name;
         }
       }
     }
-    // Combo and list boxes that look values up in this table, and subforms linked by this field.
     for (const c of ("layout" in o && o.layout?.controls) || []) {
-      if (c.type === "subform") {
-        if (c.sourceObject === table.id && c.linkChild === old) c.linkChild = name;
-        if (o.source?.kind === "table" && o.source?.id === table.id && c.linkMaster === old) c.linkMaster = name;
+      if (bound && c.field) {
+        if (c.field === old) {
+          if (c.label === old) c.label = name;
+          if (c.type === "checkbox" && c.caption === old) c.caption = name;
+          c.field = name;
+        } else if (c.field.startsWith("=")) c.field = expr(c.field);
       }
-      if (c.rowSourceType === "table" && c.rowSource === table.id) {
+      if (bound && c.defaultValue) c.defaultValue = expr(c.defaultValue);
+      if (c.type === "subform") {
+        const childSource = c.sourceForm ? doc.forms.find((x) => x.id === c.sourceForm)?.source : c.sourceObject ? { kind: "table", id: c.sourceObject } : undefined;
+        if (isSource(childSource) && c.linkChild === old) c.linkChild = name;
+        if (bound && c.linkMaster === old) c.linkMaster = name;
+      }
+      if (c.rowSourceType === source.kind && c.rowSource === source.id) {
         if (c.boundColumn === old) c.boundColumn = name;
         if (c.displayColumn === old) c.displayColumn = name;
       }
     }
   }
-  // Lookup fields that list this table's values.
+  // Lookup fields that list its values.
   for (const t of doc.tables) {
     for (const lf of t.fields) {
-      if (lf.lookup?.rowSourceType === "table" && lf.lookup.rowSource === table.id) {
+      if (lf.lookup?.rowSourceType === source.kind && lf.lookup.rowSource === source.id) {
         if (lf.lookup.boundColumn === old) lf.lookup.boundColumn = name;
         if (lf.lookup.displayColumn === old) lf.lookup.displayColumn = name;
       }
     }
   }
+  // Queries, and what's based on them.
+  const lower = source.name.toLowerCase();
   for (const q of doc.queries) {
-    for (const c of q.design?.columns ?? []) if (c.table === table.name && c.field === old) c.field = name;
-    for (const j of q.design?.joins ?? []) {
-      if (j.t1 === table.name && j.f1 === old) j.f1 = name;
-      if (j.t2 === table.name && j.f2 === old) j.f2 = name;
+    if (q.id === source.id) continue;
+    const design = q.design;
+    const inDesign = !!design && design.tables.some((t) => t.toLowerCase() === lower);
+    const reads = sourcesOf(q.sql).has(lower);
+    if (!reads && !inDesign && !(design?.target && design.target.toLowerCase() === lower)) continue;
+    const r = renameColumnInSql(q.sql, source.name, old, name, otherHas);
+    q.sql = r.sql;
+    if (design) {
+      const unqualified = inDesign && !design.tables.some((t) => t.toLowerCase() !== lower && otherHas(t.toLowerCase(), old));
+      const ex = (e: string) => renameColumnInExpr(e, old, name, { qualifiers: [source.name], unqualified });
+      for (const c of design.columns) {
+        if (!c.expr && c.table.toLowerCase() === lower && c.field === old) c.field = name;
+        else if (c.expr || !c.table) c.field = ex(c.field);
+        if (c.criteria) c.criteria = ex(c.criteria);
+        if (c.or) c.or = c.or.map(ex);
+        if (c.updateTo) c.updateTo = ex(c.updateTo);
+        if (c.appendTo === old && design.target?.toLowerCase() === lower) c.appendTo = name;
+      }
+      for (const j of design.joins ?? []) {
+        if (j.t1.toLowerCase() === lower && j.f1 === old) j.f1 = name;
+        if (j.t2.toLowerCase() === lower && j.f2 === old) j.f2 = name;
+      }
+    }
+    if (r.outputRenamed) {
+      if (q.columnWidths?.[old] !== undefined) {
+        q.columnWidths[name] = q.columnWidths[old];
+        delete q.columnWidths[old];
+      }
+      if (q.totalsRow?.kinds[old]) {
+        q.totalsRow.kinds[name] = q.totalsRow.kinds[old];
+        delete q.totalsRow.kinds[old];
+      }
+      renameColumnEverywhere(doc, { kind: "query", id: q.id, name: q.name }, old, name, seen);
     }
   }
 }
