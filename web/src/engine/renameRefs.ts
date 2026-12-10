@@ -314,3 +314,51 @@ export function renameSourceInExpr(expr: string, oldName: string, newName: strin
   });
   return rewrite(s, replace);
 }
+
+/**
+ * How a query's tables are joined: groups of the tables and queries it reads that its ON and WHERE
+ * conditions connect. More than one group is a cross join: every record of one group paired with
+ * every record of the others (usually a missing join line in Design View). Null when the SQL
+ * can't be read this way (subqueries, UNION, crosstabs).
+ * `columnsOf` gives a source's field names, to tell which table an unqualified field belongs to.
+ */
+export function joinGroups(sql: string, columnsOf: (sourceLower: string) => string[]): string[][] | null {
+  const s = scan(sql);
+  if (!s || s.sources.size < 2) return null;
+  const words = s.tokens.map(upper);
+  if (words.filter((w) => w === "SELECT").length !== 1 || words.includes("UNION") || words.includes("TRANSFORM") || words.includes("INTO") || words.includes("UPDATE")) return null;
+  const sources = [...s.sources];
+  const parent = new Map(sources.map((x) => [x, x]));
+  const find = (x: string): string => (parent.get(x) === x ? x : find(parent.get(x)!));
+  const union = (a: string, b: string) => parent.set(find(a), find(b));
+  const owner = (col: string) => {
+    const has = sources.filter((src) => columnsOf(src).some((c) => c.toLowerCase() === col.toLowerCase()));
+    return has.length === 1 ? has[0] : null;
+  };
+  let inCond = false;
+  let seg = new Set<string>();
+  const close = () => {
+    const list = [...seg];
+    for (let k = 1; k < list.length; k++) union(list[0], list[k]);
+    seg = new Set();
+  };
+  s.tokens.forEach((t, i) => {
+    const w = words[i];
+    if (w === "ON" || w === "WHERE") {
+      close();
+      inCond = true;
+    } else if (w === "AND" || w === "OR") close();
+    else if (["JOIN", "GROUP", "ORDER", "HAVING", "INNER", "LEFT", "RIGHT"].includes(w)) {
+      close();
+      inCond = false;
+    } else if (inCond) {
+      const role = s.roles.get(i);
+      const src = role === "qual" ? s.qualTarget.get(i) : role === "ref" ? owner(nameOf(t)) : null;
+      if (src && s.sources.has(src)) seg.add(src);
+    }
+  });
+  close();
+  const groups = new Map<string, string[]>();
+  for (const x of sources) groups.set(find(x), [...(groups.get(find(x)) ?? []), x]);
+  return [...groups.values()];
+}

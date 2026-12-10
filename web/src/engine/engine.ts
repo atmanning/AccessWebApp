@@ -5,6 +5,7 @@ import { isSelect, SqlSyntaxError, tokenize, translateAccessSql, type SqlRefs } 
 import { parseStatement, type Statement } from "./statements";
 import { analyzeUpdatable } from "./updatable";
 import { FUNCTION_LIST, toExpr } from "./expr";
+import { CROSS_JOIN_LIMIT, findCrossJoin, type CrossJoin } from "./crossJoin";
 
 export interface ResultSet {
   columns: string[];
@@ -13,6 +14,8 @@ export interface ResultSet {
   rows: CellValue[][];
   /** Present when editing was requested: how each cell maps back to a table record. */
   edit?: QueryEditInfo;
+  /** The query pairs up big unjoined tables; `limited`: only the first CROSS_JOIN_LIMIT records were fetched. */
+  crossJoin?: CrossJoin & { limited: boolean };
 }
 
 export type QueryEditInfo =
@@ -261,10 +264,16 @@ export function queryRowsSync(doc: ProjectDoc, queryName: string): { columns: st
 }
 
 /** Runs one Access-SQL SELECT on an open engine database. */
-export function selectRows(db: Database, accessSql: string, max = 50_000, refs?: SqlRefs): { columns: string[]; rows: CellValue[][] } {
+export function selectRows(db: Database, accessSql: string, max = 50_000, refs?: SqlRefs, sqlLimit?: number): { columns: string[]; rows: CellValue[][] } {
   let stmt;
   try {
-    stmt = db.prepare(translateAccessSql(accessSql, refs).replace(/;\s*$/, ""));
+    let sql = translateAccessSql(accessSql, refs).replace(/;\s*$/, "");
+    // Stop SQLite early (it would otherwise work out every record, e.g. to sort them).
+    if (sqlLimit !== undefined) {
+      const m = sql.match(/\bLIMIT\s+(\d+)\s*$/i);
+      sql = m ? sql.slice(0, m.index) + `LIMIT ${Math.min(Number(m[1]), sqlLimit)}` : `${sql} LIMIT ${sqlLimit}`;
+    }
+    stmt = db.prepare(sql);
   } catch (e) {
     throw new SqlSyntaxError(friendlySqlError((e as Error).message));
   }
@@ -299,6 +308,8 @@ export async function runQuery(
     extraTables?: TableDef[];
     /** Values for form references in the SQL (Form![ID]…). */
     refs?: SqlRefs;
+    /** Fetch all the records of a query that pairs up big unjoined tables (otherwise only the first 100). */
+    allowCrossJoin?: boolean;
   } = {},
 ): Promise<ResultSet> {
   if (!accessSql.trim()) throw new SqlSyntaxError("The query is empty. Add fields in Design View or type SQL.");
@@ -310,9 +321,12 @@ export async function runQuery(
   try {
     if (statement.kind === "crosstab") return runCrosstab(doc, db, statement);
     const updatable = opts.editable ? analyzeUpdatable(doc, accessSql) : null;
-    const { columns, rows } = selectRows(db, updatable?.ok ? updatable.sql : accessSql, opts.maxRows, refsFor(doc, opts.refs, opts.extraTables));
-    if (!updatable) return { columns, fields: columns.map((c) => guessField(doc, c)), rows };
-    if (!updatable.ok) return { columns, fields: columns.map((c) => guessField(doc, c)), rows, edit: updatable };
+    const cross = findCrossJoin(doc, accessSql, opts.extraTables);
+    const limit = cross && !opts.allowCrossJoin ? CROSS_JOIN_LIMIT : undefined;
+    const { columns, rows } = selectRows(db, updatable?.ok ? updatable.sql : accessSql, limit !== undefined ? Math.min(opts.maxRows ?? limit, limit) : opts.maxRows, refsFor(doc, opts.refs, opts.extraTables), limit);
+    const crossJoin = cross ? { crossJoin: { ...cross, limited: limit !== undefined && rows.length >= limit } } : {};
+    if (!updatable) return { columns, fields: columns.map((c) => guessField(doc, c)), rows, ...crossJoin };
+    if (!updatable.ok) return { columns, fields: columns.map((c) => guessField(doc, c)), rows, edit: updatable, ...crossJoin };
 
     // Split off the hidden rowid columns and map rowids (insertion order) to row ids.
     const n = updatable.sources.length;
@@ -337,6 +351,7 @@ export async function runQuery(
         columns: updatable.columns.map((c) => (c ? { source: c.source, fieldId: c.field.id } : null)),
         rowIds,
       },
+      ...crossJoin,
     };
   } finally {
     db.close();

@@ -1105,3 +1105,9 @@ button.props-tab.active { background: #fff; font-weight: 600; }
 /* Get External Data - Google Sheets: the address box */
 .sheet-url { display: flex; gap: 8px; margin: 6px 0 10px; }
 .sheet-url .text-input { flex: 1; min-width: 0; }
+
+/* A query that pairs up big unjoined tables (a cross join): warning above its datasheet. */
+.cross-join-bar { display: flex; align-items: flex-start; gap: 8px; padding: 6px 10px; background: #fff4ce; border-bottom: 1px solid #e8c95c; color: #3b2e00; flex-shrink: 0; font-size: 13px; line-height: 1.4; }
+.cross-join-icon { color: #9a6700; font-size: 16px; line-height: 1.2; }
+.cross-join-bar button { flex-shrink: 0; background: #fff; border: 1px solid var(--border-strong); padding: 2px 10px; }
+.cross-join-bar button:hover:not(:disabled) { background: #fffbe6; border-color: #9a6700; }

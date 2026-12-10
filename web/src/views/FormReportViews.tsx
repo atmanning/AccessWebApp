@@ -25,7 +25,12 @@ export function useSource(source: SourceRef | undefined, opts: { editable?: bool
     if (source?.kind !== "query") return;
     let cancelled = false;
     readSource(ws.doc, source, opts)
-      .then((data) => !cancelled && setQueryResult({ data }))
+      .then((data) => {
+        if (cancelled) return;
+        setQueryResult({ data });
+        const name = ws.doc.queries.find((q) => q.id === source.id)?.name ?? "query";
+        if (data.crossJoin?.limited) ws.setStatus(`Only the first ${data.rows.length} records of '${name}' are shown. ${data.crossJoin.message}`, "error");
+      })
       .catch((e: Error) => !cancelled && setQueryResult({ error: e.message }));
     return () => {
       cancelled = true;

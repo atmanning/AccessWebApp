@@ -28,6 +28,8 @@ export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: str
   const [result, setResult] = useState<ResultSet | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(true);
+  /** "Show all records" for a query that pairs up big unjoined tables. */
+  const [allowCrossJoin, setAllowCrossJoin] = useState(false);
   const grid = useRef<DatasheetHandle>(null);
   // Linked tables fetched for this run, reused when recalculating after an edit.
   const linkedRef = useRef<TableDef[]>([]);
@@ -47,7 +49,7 @@ export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: str
         linkedRef.current = tables;
         return action
           ? previewAction(ws.doc, query.sql, query.id, tables)
-          : runQuery(ws.doc, query.sql, { excludeQueryId: query.id, editable: true, extraTables: tables });
+          : runQuery(ws.doc, query.sql, { excludeQueryId: query.id, editable: true, extraTables: tables, allowCrossJoin });
       })
       .then((r) => {
         if (cancelled) return;
@@ -67,7 +69,7 @@ export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: str
     return () => {
       cancelled = true;
     };
-  }, [query.sql, query.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [query.sql, query.id, allowCrossJoin]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // View-only users see results read-only.
   const edit = result?.edit?.ok && !ws.readOnly ? result.edit : null;
@@ -156,7 +158,7 @@ export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: str
     if (!recalc.current || !result?.edit?.ok) return;
     recalc.current = false;
     let cancelled = false;
-    runQuery(ws.doc, query.sql, { excludeQueryId: query.id, editable: true, extraTables: linkedRef.current })
+    runQuery(ws.doc, query.sql, { excludeQueryId: query.id, editable: true, extraTables: linkedRef.current, allowCrossJoin })
       .then((fresh) => {
         if (cancelled || !fresh.edit?.ok || fresh.columns.length !== result.columns.length) return;
         const freshIds = (fresh.edit as Extract<NonNullable<ResultSet["edit"]>, { ok: true }>).rowIds;
@@ -252,7 +254,24 @@ export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: str
     );
   }
   if (!result) return <div className="empty-view">{running ? "Running query…" : ""}</div>;
+  const cross = result.crossJoin;
   return (
+    <div className="linked-view">
+      {cross && (
+        <div className="cross-join-bar" role="alert">
+          <span className="cross-join-icon" aria-hidden>⚠</span>
+          <span>
+            <strong>{cross.limited ? `Showing only the first ${result.rows.length.toLocaleString()} records.` : "This query may make a very large number of records."}</strong> {cross.message}
+          </span>
+          {cross.limited ? (
+            <button disabled={running} onClick={() => setAllowCrossJoin(true)} title="Run the query in full (up to 50,000 records). This can take a while.">
+              Show all
+            </button>
+          ) : allowCrossJoin ? (
+            <button disabled={running} onClick={() => setAllowCrossJoin(false)}>Show first 100</button>
+          ) : null}
+        </div>
+      )}
     <Datasheet
       ref={grid}
       columns={columns}
@@ -291,6 +310,7 @@ export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: str
         });
       }}
     />
+    </div>
   );
 }
 
