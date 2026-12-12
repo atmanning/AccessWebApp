@@ -62,7 +62,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
   }
 }
 
-async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
+export async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const res = await send(url, {
     method,
     credentials: "same-origin",

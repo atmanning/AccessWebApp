@@ -3,7 +3,8 @@ import { ScanStation } from "../scan/ScanStation";
 import { usePublicReportSync } from "../reports/PublicReportDialog";
 import { LayoutPicker } from "../ui/LayoutPicker";
 import { useLayout, useLongPress } from "../ui/layout";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { emitUi } from "../learn/events";
 import { IMAGE_ID_ANYWHERE } from "../../../shared/model";
 import type { ConnectionInfo, LinkedTable, ObjectKind, ProjectDoc, ProjectRecord, RemoteForeignKey, RemoteTableInfo, UserInfo } from "../../../shared/model";
 import { linkedRelations } from "../engine/queryDesign";
@@ -67,7 +68,15 @@ import { MacroDesignView } from "../macros/MacroBuilder";
 import { useMacroRunner } from "../macros/useMacroRunner";
 import { endAllFormSessions, endFormSession, resetRuntime } from "../macros/runtime";
 
-type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
+export type SaveState = "saved" | "pending" | "saving" | "error" | "conflict";
+
+/** What a side panel (Learn's Coach) can see of the open database. */
+export interface SidePanelContext {
+  doc: ProjectDoc;
+  saveState: SaveState;
+  /** Save now (Learn checks steps against the saved copy). */
+  save: () => void;
+}
 const MAX_UNDO = 100;
 
 export function Workspace(props: {
@@ -79,6 +88,8 @@ export function Workspace(props: {
   onOpenProject: (p: ProjectRecord) => void;
   /** Opened from a link to one record (a label's QR code). */
   deepLink?: DeepLink | null;
+  /** A panel beside the documents (Learn's Coach, while a lesson is open). */
+  sidePanel?: (ctx: SidePanelContext) => ReactNode;
 }) {
   const role = props.project.role;
   const readOnly = role === "view";
@@ -330,6 +341,21 @@ export function Workspace(props: {
   }, [tabs, activeKey]);
 
   const activeTab = tabs.find((t) => t.key === activeKey) ?? null;
+
+  // Learn's Coach panel follows what's opened, the File menu and the Navigation Pane (see learn/events.ts).
+  useEffect(() => {
+    if (!activeTab) return;
+    const name = activeTab.kind === "relationships" ? "Relationships" : activeTab.kind === "console" ? undefined : findObject(docRef.current, activeTab.kind, activeTab.id)?.name;
+    emitUi({ type: "view", kind: activeTab.kind, view: activeTab.view, ...(name ? { name } : {}) });
+  }, [activeTab?.key, activeTab?.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (backstage) emitUi({ type: "backstage" });
+  }, [backstage]);
+  const navFirst = useRef(true);
+  useEffect(() => {
+    if (navFirst.current) return void (navFirst.current = false);
+    emitUi({ type: "navPane", collapsed: navCollapsed });
+  }, [navCollapsed]);
   const setFullScreen = useCallback((on: boolean) => {
     setFullScreenState(on);
     // The browser's own full screen too, where it has one (not iPhones): no address bar.
@@ -972,6 +998,7 @@ export function Workspace(props: {
               {!tabs.length && <EmptyWorkspace onCreateTable={() => createTable(false)} onImport={() => setImporting("file")} />}
             </div>
           </section>
+          {props.sidePanel && !fullScreen && props.sidePanel({ doc, saveState, save: () => void save() })}
         </div>
 
         {serverError && role === "owner" && !guest && (

@@ -187,6 +187,84 @@ const MIGRATIONS: string[] = [
   ALTER TABLE users ADD COLUMN google_sub TEXT;
   CREATE UNIQUE INDEX users_google_sub ON users (google_sub) WHERE google_sub IS NOT NULL;
   `,
+  // 15: Learn: classes (a teacher and a join code), students' lesson progress, quiz answers and reflections
+  `
+  CREATE TABLE teachers (
+    user_id    TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    granted_at TEXT NOT NULL
+  );
+  CREATE TABLE classes (
+    id          TEXT PRIMARY KEY,
+    teacher_id  TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    name        TEXT NOT NULL,
+    join_code   TEXT NOT NULL UNIQUE,
+    settings    TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    archived_at TEXT
+  );
+  CREATE INDEX classes_teacher ON classes(teacher_id);
+  CREATE TABLE class_members (
+    class_id   TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    joined_at  TEXT NOT NULL,
+    -- The teacher's per-student difficulty (NULL = the class's).
+    difficulty TEXT,
+    PRIMARY KEY (class_id, user_id)
+  );
+  CREATE INDEX class_members_user ON class_members(user_id);
+  CREATE TABLE learn_progress (
+    class_id     TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    user_id      TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id    TEXT NOT NULL,
+    project_id   TEXT,
+    -- Finished steps: { stepId: { at, hints, secs } }
+    steps        TEXT NOT NULL DEFAULT '{}',
+    -- Hints opened per step: { stepId: n }
+    step_hints   TEXT NOT NULL DEFAULT '{}',
+    hints        INTEGER NOT NULL DEFAULT 0,
+    started_at   TEXT NOT NULL,
+    completed_at TEXT,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (class_id, user_id, lesson_id)
+  );
+  CREATE TABLE learn_attempts (
+    class_id  TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL,
+    attempt   INTEGER NOT NULL,
+    score     INTEGER NOT NULL,
+    at        TEXT NOT NULL,
+    PRIMARY KEY (class_id, user_id, lesson_id, attempt)
+  );
+  CREATE TABLE learn_answers (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id    TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id   TEXT NOT NULL,
+    question_id TEXT NOT NULL,
+    attempt     INTEGER NOT NULL,
+    choice      INTEGER NOT NULL,
+    correct     INTEGER NOT NULL,
+    -- 1 guessing, 2 fairly sure, 3 certain
+    confidence  INTEGER,
+    at          TEXT NOT NULL
+  );
+  CREATE INDEX learn_answers_class ON learn_answers(class_id, question_id);
+  CREATE TABLE learn_reflections (
+    class_id  TEXT NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    user_id   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lesson_id TEXT NOT NULL,
+    feeling   INTEGER NOT NULL,
+    text      TEXT NOT NULL,
+    at        TEXT NOT NULL,
+    PRIMARY KEY (class_id, user_id, lesson_id)
+  );
+  CREATE TABLE learn_days (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day     TEXT NOT NULL,
+    PRIMARY KEY (user_id, day)
+  );
+  `,
 ];
 
 export function openDatabase(file: string): DB {

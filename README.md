@@ -120,6 +120,7 @@ NODE_ENV=production SECURE_COOKIES=false PORT=3000 npm start
 | `CONNECTION_SECRET` | key file in `DATA_DIR` | Key that encrypts saved MySQL passwords (AES-256-GCM). If unset, a random key is created in `DATA_DIR/connection.key`. Changing it makes saved passwords unreadable (re-enter them) |
 | `IMAGE_QUOTA_MB` | `200` | Total size of pictures (Image fields) each database may store, in MB |
 | `ADMIN_EMAILS` | first account registered | Comma-separated emails that can open the **Site admin** page (`/admin`). Set it on a public server so admin access doesn't depend on who signed up first |
+| `TEACHER_EMAILS` | none | Who can create **Learn Access** classes besides admins: comma-separated emails, or `*@school.edu` for everyone at a domain. Admins can also add teachers one by one in a class's Settings tab |
 | `ACTIVITY_LOG_DAYS` | `90` | How long the admin page's activity log keeps entries |
 | `CONTACT_EMAIL` | none | Shown in the Usage Policy as who to contact about it or to report misuse |
 | `STRIPE_SECRET_KEY` | none | Stripe secret key (`sk_test_…` to try it) so people can subscribe to the Advanced plan. Without it, only the admin can turn advanced features on |
@@ -282,6 +283,34 @@ Several people can have a database open at once. Each workspace checks every few
 loads them automatically when it has no unsaved changes of its own. If two people change it at the same moment, the
 second save is refused with the other person's name and a **Reload latest** button — there's no live merging of
 simultaneous edits yet.
+
+## Learn Access (classes and lessons)
+
+**🎓 Learn Access** on the Home page (or `/learn`) teaches Access by doing, inside this app. Students help the
+*Paws & Claws Pet Rescue* build its database across 5 units: getting around, building tables, relating tables, queries,
+and forms and reports. That's 9 guided projects, 3 challenge projects and 5 checkpoint quizzes. Each project gives the
+student a fresh copy of the rescue's database, with a **Coach** panel beside it. Steps tick themselves off as soon as
+they're done: clicking around (the ribbon, the File menu, views) is reported by the browser, and anything in the
+database (a table, a field's type, a relationship, a query's criteria) is re-checked by the server against the saved
+copy. Every project ends with a short quiz (with "how sure are you?") and a reflection the teacher reads. XP, levels,
+badges and day streaks keep it motivating.
+
+Teachers (admins, `TEACHER_EMAILS`, or people an admin adds) create a class and get a join code. In **Settings** they
+choose the difficulty (*Starter* shows every click, *Core* shows goals with "show me how" on request, *Challenge* shows
+goals only plus bonus steps), which lessons students see, hints, retakes, the pass mark, unlocking in order, and an
+optional leaderboard. Difficulty can also be set per student. The dashboard has:
+
+- **Overview**: completion, first-try quiz scores, who's working now, discussion starters and who to check in with.
+- **Progress**: a student × lesson grid; click a cell for step times, hints, quiz attempts and the reflection, to open
+  the student's lesson database (shared with the teacher, view only) or to reset the lesson.
+- **Discussion insights**: questions ranked by first-try accuracy, with the spread of answers, the misconception behind
+  the most common wrong one as a talking point, "confidently wrong" counts and who missed it; concept mastery; the steps
+  where students slowed down or used hints; and reflections.
+- **Grades (CSV)** for a spreadsheet.
+
+The lessons live in `shared/learn/curriculum.ts` as plain data (steps, checks, hints, quiz questions with
+misconception notes); `shared/learn/checks.ts` evaluates a step's check, in the browser and on the server alike. See
+`docs/LEARN.md` for adding lessons.
 
 ## Site admin page
 

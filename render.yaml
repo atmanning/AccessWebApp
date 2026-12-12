@@ -30,6 +30,8 @@ services:
         value: "1"
       - key: ADMIN_EMAILS       # who can open the Site admin page (comma-separated); set it in the dashboard
         sync: false
+      - key: TEACHER_EMAILS     # who can create Learn Access classes: emails or *@school.edu (comma-separated)
+        sync: false
       - key: CONTACT_EMAIL      # shown in the Usage Policy for questions and misuse reports
         sync: false
       - key: STRIPE_SECRET_KEY  # sk_test_… to try the Advanced plan; set in the dashboard
