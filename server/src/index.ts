@@ -55,6 +55,7 @@ const app = createApp({
   trustProxy: env.TRUST_PROXY === "true",
   // Who can open the admin page; when not set, the first account registered.
   adminEmails: (env.ADMIN_EMAILS ?? "").split(",").filter((e) => e.trim()),
+  teacherEmails: (env.TEACHER_EMAILS ?? "").split(",").filter((e) => e.trim()),
   logDays: Number(env.ACTIVITY_LOG_DAYS ?? 90) || 90,
   // Shown in the Usage Policy as who to contact about it or to report misuse.
   contact: env.CONTACT_EMAIL?.trim() || null,

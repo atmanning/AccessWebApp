@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { emitUi } from "../learn/events";
 import { useLayout } from "../ui/layout";
 import { createPortal } from "react-dom";
 import {
@@ -135,11 +136,20 @@ const VIEW_ICONS_SMALL: Record<ViewName, ReactNode> = {
   relationships: <RelationshipsIcon size={16} />,
 };
 
+/** A ribbon command's click, reported for Learn's Coach panel (lessons about finding commands). */
+const reported = (label: string, onClick?: () => void) =>
+  onClick
+    ? () => {
+        emitUi({ type: "command", label });
+        onClick();
+      }
+    : undefined;
+
 function Big(props: { icon: ReactNode; label: string; onClick?: () => void; title?: string; pressed?: boolean }) {
   return (
     <button
       className={`rb-big ${props.pressed ? "pressed" : ""}`}
-      onClick={props.onClick}
+      onClick={reported(props.label, props.onClick)}
       disabled={!props.onClick}
       title={props.title ?? props.label}
       aria-pressed={props.pressed}
@@ -152,7 +162,7 @@ function Big(props: { icon: ReactNode; label: string; onClick?: () => void; titl
 
 function Small(props: { icon: ReactNode; label: string; onClick?: () => void; title?: string; pressed?: boolean }) {
   return (
-    <button className={`rb-small ${props.pressed ? "pressed" : ""}`} onClick={props.onClick} disabled={!props.onClick} title={props.title ?? props.label} aria-pressed={props.pressed}>
+    <button className={`rb-small ${props.pressed ? "pressed" : ""}`} onClick={reported(props.label, props.onClick)} disabled={!props.onClick} title={props.title ?? props.label} aria-pressed={props.pressed}>
       {props.icon}
       <span>{props.label}</span>
     </button>
@@ -207,6 +217,7 @@ export function Ribbon({ tab, commands, actions }: { tab: Tab | null; commands: 
     if (el && box) box.scrollTo({ left: el.offsetLeft + el.offsetWidth - box.clientWidth + 8, behavior: "smooth" });
   }, [compact, designContext]);
   const pickTab = (id: RibbonTab) => {
+    emitUi({ type: "ribbonTab", tab: id });
     if (!compact) return setActive(id);
     if (active === id && open) return setOpen(false);
     setActive(id);

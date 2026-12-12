@@ -12,6 +12,7 @@ import { adminCheck, adminRouter } from "./admin.js";
 import { createPlans, planGate } from "./plans.js";
 import { createBilling, type BillingOptions } from "./billing.js";
 import { aiRouter, type AiOptions } from "./ai.js";
+import { learnRouter } from "./learn.js";
 import { sheetsRouter, type SheetsOptions } from "./sheets.js";
 import { googleRouter, type GoogleOptions } from "./google.js";
 import { projectsRouter, publicRouter, type ImportAccess } from "./projects.js";
@@ -43,6 +44,8 @@ export interface AppOptions {
   google?: GoogleOptions;
   /** The AI assistant (ANTHROPIC_API_KEY…); off without a key. */
   ai?: AiOptions;
+  /** Who may create Learn classes besides admins (TEACHER_EMAILS): emails, or "*@school.edu" for a whole domain. */
+  teacherEmails?: string[];
   /** Reading Google Sheets shared with anyone with the link (tests pass a fake fetch). */
   sheets?: SheetsOptions;
 }
@@ -99,6 +102,7 @@ export function createApp(opts: AppOptions) {
   app.use("/api/billing", billing.router);
   // Advanced features (sharing, public links, MySQL, Access files) for people whose plan has them.
   app.use("/api/ai", aiRouter(opts.db, plans, opts.ai ?? { apiKey: null, model: "", dailyLimit: 0 }));
+  app.use("/api/learn", learnRouter(opts.db, { isAdmin, teacherEmails: opts.teacherEmails ?? [] }));
   app.use(planGate(opts.db, plans));
   app.use("/api/sheets", sheetsRouter(opts.sheets));
   app.use("/api/projects/:id/connections", connectionsRouter(opts.db, opts.connections));

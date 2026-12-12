@@ -20,6 +20,14 @@ import type { BillingStatus } from "../../shared/plans";
 import type { DeepLink } from "./workspace/context";
 import { validateObjectName } from "./workspace/docOps";
 import { emptyProject } from "../../shared/model";
+import { LearnApp, readLearnRoute } from "./learn/LearnApp";
+import { CoachPanel } from "./learn/CoachPanel";
+
+/** `?learn=classId:lessonId` beside `?db=…`: the database is a Learn lesson's, opened with its Coach. */
+function readLessonParam(): { classId: string; lessonId: string } | null {
+  const m = /^([\w-]{8,64}):([\w-]{1,40})$/.exec(new URLSearchParams(location.search).get("learn") ?? "");
+  return m ? { classId: m[1], lessonId: m[2] } : null;
+}
 
 export default function App() {
   // A public report link (/r/…) shows just that report: no sign-in, no database.
@@ -47,6 +55,12 @@ function Root() {
   // A record's link (from a label's QR code), read before opening the database tidies the URL.
   const [deepLink] = useState(() => readDeepLink());
   const linkFor = (projectId: string) => (deepLink && deepLink.db === projectId ? deepLink.link : null);
+  // Learn: its pages (/learn…), the lesson whose database is open (with the Coach), and where closing a database goes back to.
+  const [learnView, setLearnView] = useState(() => !!readLearnRoute());
+  const [lesson, setLesson] = useState(readLessonParam);
+  const lessonRef = useRef(lesson);
+  lessonRef.current = lesson;
+  const [returnTo, setReturnTo] = useState<string | null>(() => (readLessonParam() ? `/learn/class/${readLessonParam()!.classId}` : null));
 
   useEffect(() => {
     api.me().then((r) => setUser(r.user), () => setUser(null));
@@ -101,14 +115,48 @@ function Root() {
 
   const open = (p: ProjectRecord | null) => {
     setProject(p);
-    history.replaceState(null, "", p ? `/?db=${p.id}` : "/");
+    const l = lessonRef.current;
+    history.replaceState(null, "", p ? `/?db=${p.id}${l ? `&learn=${l.classId}:${l.lessonId}` : ""}` : "/");
     document.title = p ? `${p.name} - Access Web` : "Access Web";
+  };
+
+  // Back/forward between Home and Learn.
+  useEffect(() => {
+    const pop = () => {
+      if (!new URLSearchParams(location.search).get("db")) setLearnView(!!readLearnRoute());
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+
+  const goLearn = (path = "/learn") => {
+    history.pushState(null, "", path);
+    setLearnView(true);
+  };
+  /** Closing a database opened from Learn goes back to the Learn page it came from. */
+  const closeProject = () => {
+    const back = returnTo;
+    lessonRef.current = null;
+    setLesson(null);
+    setReturnTo(null);
+    open(null);
+    if (back) goLearn(back);
+  };
+  const openFromLearn = async (projectId: string, l: { classId: string; lessonId: string } | null) => {
+    const r = await api.getProject(projectId);
+    lessonRef.current = l;
+    setLesson(l);
+    setReturnTo(location.pathname);
+    setLearnView(false);
+    open(r.project);
   };
 
   const signOut = async () => {
     await api.logout().catch(() => {});
     open(null);
     setAdminView(false);
+    setLearnView(false);
+    setLesson(null);
     setUser(null);
   };
 
@@ -180,10 +228,36 @@ function Root() {
   // Not agreed yet, nothing open: only the policy (Home would just be refused).
   if (policyScreen && !project) return policyScreen;
   if (adminView && !project && user.admin) return <AdminPage user={user} onExit={() => showAdmin(false)} />;
+  if (learnView && !project)
+    return (
+      <LearnApp
+        user={user}
+        onExit={() => {
+          setLearnView(false);
+          history.pushState(null, "", "/");
+          document.title = "Access Web";
+        }}
+        onOpenLesson={(classId, lessonId, projectId) => void openFromLearn(projectId, { classId, lessonId }).catch((e) => setLinkError((e as Error).message))}
+        onOpenDatabase={(id) => void openFromLearn(id, null).catch((e) => setLinkError((e as Error).message))}
+      />
+    );
   if (project)
     return (
       <>
-        <Workspace key={project.id} project={project} user={user} deepLink={linkFor(project.id)} onClose={() => open(null)} onSignOut={signOut} onOpenProject={open} />
+        <Workspace
+          key={project.id}
+          project={project}
+          user={user}
+          deepLink={linkFor(project.id)}
+          onClose={closeProject}
+          onSignOut={signOut}
+          onOpenProject={(p) => {
+            lessonRef.current = null;
+            setLesson(null);
+            open(p);
+          }}
+          sidePanel={lesson && project.role === "owner" ? (ctx) => <CoachPanel classId={lesson.classId} lessonId={lesson.lessonId} ctx={ctx} onExit={closeProject} /> : undefined}
+        />
         {policyScreen}
         {planDialog}
       </>
@@ -196,6 +270,7 @@ function Root() {
         onSignOut={signOut}
         onAdmin={user.admin ? () => showAdmin(true) : undefined}
         onPlan={() => setPlan({})}
+        onLearn={() => goLearn()}
         notice={linkError}
         onDismissNotice={() => setLinkError(null)}
       />
@@ -355,6 +430,7 @@ function Home({
   onSignOut,
   onAdmin,
   onPlan,
+  onLearn,
   notice,
   onDismissNotice,
 }: {
@@ -364,6 +440,8 @@ function Home({
   /** Admins: open the site admin page. */
   onAdmin?: () => void;
   onPlan: () => void;
+  /** Learn Access: lessons, classes and the teacher dashboard. */
+  onLearn: () => void;
   notice?: string | null;
   onDismissNotice?: () => void;
 }) {
@@ -477,6 +555,7 @@ function Home({
         </div>
         <button className="active">Home</button>
         <button onClick={() => create("blank")}>New</button>
+        <button onClick={onLearn}>🎓 Learn Access</button>
         <button onClick={onPlan}>Your plan</button>
         {onAdmin && <button onClick={onAdmin}>Site admin</button>}
         <div className="spacer" />
