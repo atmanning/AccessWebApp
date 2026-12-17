@@ -172,7 +172,11 @@ export function loadUser(db: DB) {
       purge.run(new Date().toISOString());
       lastPurge = Date.now();
     }
-    const token = req.cookies?.[SESSION_COOKIE];
+    // The browser sends the session cookie; tools (an API security scanner, say) can send the same
+    // session token as "Authorization: Bearer <token>". Browsers never add that header on their own,
+    // so it doesn't open a way around the cross-site protections.
+    const bearer = /^Bearer\s+([A-Za-z0-9_-]{20,200})$/i.exec(req.get("authorization") ?? "")?.[1];
+    const token = req.cookies?.[SESSION_COOKIE] ?? bearer;
     if (token) {
       const row = lookup.get(sha256(token)) as (UserInfo & { expires_at: string; policy_version: string | null }) | undefined;
       if (row && row.expires_at > new Date().toISOString()) {

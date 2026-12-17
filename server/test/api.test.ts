@@ -65,6 +65,14 @@ describe("auth", () => {
     expect(weak.body.error).toMatch(/8 characters/);
   });
 
+  it("accepts the session token as a bearer token (for API tools)", async () => {
+    const reg = await request(app).post("/api/auth/register").send({ email: "bearer@example.com", name: "B", password: "correct horse", acceptPolicy: true });
+    const sid = /sid=([^;]+)/.exec(String(reg.headers["set-cookie"]))![1];
+    expect((await request(app).get("/api/projects").set("Authorization", `Bearer ${sid}`)).status).toBe(200);
+    expect((await request(app).get("/api/projects").set("Authorization", "Bearer not-a-real-session-token-xyz")).status).toBe(401);
+    expect((await request(app).get("/api/projects")).status).toBe(401);
+  });
+
   it("refuses HTTP methods the app doesn't use", async () => {
     for (const method of ["options", "trace", "patch"] as const) {
       const r = await request(app)[method]("/api/auth/policy").set("X-Requested-With", "fetch");
