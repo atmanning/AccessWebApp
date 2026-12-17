@@ -54,6 +54,9 @@ const PERMISSIONS_POLICY = [
   ...["microphone", "geolocation", "payment", "usb", "serial", "bluetooth", "midi", "magnetometer", "gyroscope", "accelerometer", "display-capture"].map((f) => `${f}=()`),
 ].join(", ");
 
+/** Addresses the web app's page is served at. */
+const APP_PAGES = /^\/(policy|admin|r\/[A-Za-z0-9_-]{16,64})?\/?$/;
+
 /** The HTTP methods the app answers. */
 const ALLOWED_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE"];
 
@@ -78,7 +81,9 @@ export function createApp(opts: AppOptions) {
   // 405 before any route sees it. The app never answers cross-origin preflights, so OPTIONS isn't needed.
   app.use((req, res, next) => {
     if (ALLOWED_METHODS.includes(req.method)) return next();
-    res.set("Allow", ALLOWED_METHODS.join(", ")).status(405).json({ error: "Method not allowed." });
+    // OPTIONS is how clients ask which methods there are: refuse it without listing them.
+    if (req.method !== "OPTIONS") res.set("Allow", req.path.startsWith("/api/") ? ALLOWED_METHODS.join(", ") : "GET, HEAD");
+    res.status(405).json({ error: "Method not allowed." });
   });
   // Browser features: only the camera (Scan station), full screen and copying to the clipboard are used.
   app.use((_req, res, next) => {
@@ -139,10 +144,11 @@ export function createApp(opts: AppOptions) {
 
   if (opts.staticDir && fs.existsSync(opts.staticDir)) {
     app.use(express.static(opts.staticDir, { index: false, maxAge: "1h" }));
-    // Hidden files (/.env, /.git/…) don't exist: say so rather than serving the app's page.
-    // Nor do files that weren't found above (a missing /assets/x.js, /favicon.png…).
-    app.get(/(^|\/)\.[^/]*|\.[A-Za-z0-9]{1,8}$/, (_req, res) => res.status(404).type("text/plain").send("Not found"));
-    app.get(/^\/(?!api\/).*/, (_req, res) => res.set("Cache-Control", "no-store").sendFile(path.join(opts.staticDir!, "index.html")));
+    // The app's own pages: home (?db=…), the Usage Policy, the admin page and public reports (/r/<token>).
+    // Any other address (/.env, /docs, /metrics, a missing /assets/x.js…) is a plain 404 rather than
+    // the app's page, so nothing looks like it's there when it isn't.
+    app.get(APP_PAGES, (_req, res) => res.set("Cache-Control", "no-store").sendFile(path.join(opts.staticDir!, "index.html")));
+    app.get(/^\/(?!api\/)/, (_req, res) => res.status(404).type("text/plain").send("Not found"));
     // The pages are only read.
     app.use((req, res, next) => {
       if (req.path.startsWith("/api/")) return next();

@@ -69,7 +69,8 @@ describe("auth", () => {
     for (const method of ["options", "trace", "patch"] as const) {
       const r = await request(app)[method]("/api/auth/policy").set("X-Requested-With", "fetch");
       expect(r.status, method).toBe(405);
-      expect(r.headers.allow).toBe("GET, HEAD, POST, PUT, DELETE");
+      // OPTIONS (asking which methods there are) isn't told.
+      expect(r.headers.allow).toBe(method === "options" ? undefined : "GET, HEAD, POST, PUT, DELETE");
     }
     const ok = await request(app).get("/api/auth/policy");
     expect(ok.status).toBe(200);
