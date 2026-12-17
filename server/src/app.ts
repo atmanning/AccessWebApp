@@ -47,6 +47,9 @@ export interface AppOptions {
   sheets?: SheetsOptions;
 }
 
+/** The HTTP methods the app answers. */
+const ALLOWED_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE"];
+
 export function createApp(opts: AppOptions) {
   const app = express();
   if (opts.trustProxy) app.set("trust proxy", 1);
@@ -64,6 +67,12 @@ export function createApp(opts: AppOptions) {
       },
     }),
   );
+  // Only the methods the app uses. Everything else (OPTIONS, TRACE, PATCH, WebDAV…) is refused with
+  // 405 before any route sees it. The app never answers cross-origin preflights, so OPTIONS isn't needed.
+  app.use((req, res, next) => {
+    if (ALLOWED_METHODS.includes(req.method)) return next();
+    res.set("Allow", ALLOWED_METHODS.join(", ")).status(405).json({ error: "Method not allowed." });
+  });
   const logDays = opts.logDays ?? 90;
   const activityLog = createActivityLog(opts.db, { retentionDays: logDays });
   const isAdmin = adminCheck(opts.db, opts.adminEmails ?? []);
@@ -113,6 +122,11 @@ export function createApp(opts: AppOptions) {
   if (opts.staticDir && fs.existsSync(opts.staticDir)) {
     app.use(express.static(opts.staticDir, { index: false, maxAge: "1h" }));
     app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(opts.staticDir!, "index.html")));
+    // The pages are only read.
+    app.use((req, res, next) => {
+      if (req.path.startsWith("/api/")) return next();
+      res.set("Allow", "GET, HEAD").status(405).json({ error: "Method not allowed." });
+    });
   }
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {

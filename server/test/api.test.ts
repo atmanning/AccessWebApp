@@ -65,6 +65,15 @@ describe("auth", () => {
     expect(weak.body.error).toMatch(/8 characters/);
   });
 
+  it("refuses HTTP methods the app doesn't use", async () => {
+    for (const method of ["options", "trace", "patch"] as const) {
+      const r = await request(app)[method]("/api/auth/policy").set("X-Requested-With", "fetch");
+      expect(r.status, method).toBe(405);
+      expect(r.headers.allow).toBe("GET, HEAD, POST, PUT, DELETE");
+    }
+    expect((await request(app).get("/api/auth/policy")).status).toBe(200);
+  });
+
   it("requires JSON for writes and a session for projects", async () => {
     expect((await request(app).post("/api/auth/login").type("form").send("email=a&password=b")).status).toBe(415);
     expect((await request(app).get("/api/projects")).status).toBe(401);
