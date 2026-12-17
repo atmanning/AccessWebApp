@@ -36,22 +36,35 @@ declare module "express-serve-static-core" {
   }
 }
 
-/** Very small fixed-window limiter for login/registration, keyed by IP. */
-function rateLimit(max: number, windowMs: number) {
+const TOO_MANY = "Too many attempts. Please wait a few minutes and try again.";
+
+/** A very small fixed-window counter: `hit(key)` counts one and says whether the key is over `max`. */
+function counter(max: number, windowMs: number) {
   const hits = new Map<string, { count: number; reset: number }>();
-  return (req: Request, res: Response, next: NextFunction) => {
+  const entryOf = (key: string) => {
     const now = Date.now();
-    const key = req.ip ?? "unknown";
-    const entry = hits.get(key);
-    if (!entry || entry.reset < now) {
-      hits.set(key, { count: 1, reset: now + windowMs });
+    let e = hits.get(key);
+    if (!e || e.reset < now) {
+      e = { count: 0, reset: now + windowMs };
+      hits.set(key, e);
       if (hits.size > 10_000) for (const [k, v] of hits) if (v.reset < now) hits.delete(k);
-      return next();
     }
-    if (++entry.count > max) {
-      res.status(429).json({ error: "Too many attempts. Please wait a few minutes and try again." });
-      return;
-    }
+    return e;
+  };
+  return {
+    hit: (key: string) => ++entryOf(key).count > max,
+    over: (key: string) => entryOf(key).count >= max,
+  };
+}
+
+/**
+ * Sign-in and sign-up attempts per network address. Generous, because a whole class can sign in at
+ * once from one school address; guessing one account's password is limited separately.
+ */
+function rateLimit(max: number, windowMs: number) {
+  const c = counter(max, windowMs);
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (c.hit(req.ip ?? "unknown")) return void res.status(429).json({ error: TOO_MANY });
     next();
   };
 }
@@ -82,7 +95,9 @@ export const NO_PASSWORD = "google";
 
 export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u: UserInfo) => boolean; contact?: string | null; google?: boolean }) {
   const router = Router();
-  const limiter = rateLimit(20, 15 * 60 * 1000);
+  const limiter = rateLimit(200, 15 * 60 * 1000);
+  /** Wrong passwords per account, from any address: stops guessing one person's password. */
+  const failures = counter(10, 15 * 60 * 1000);
   /** Admins see a link to the site admin page. */
   const withAdmin = (u: UserInfo): UserInfo => (opts.isAdmin?.(u) ? { ...u, admin: true } : u);
 
@@ -107,6 +122,7 @@ export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u:
 
   router.post("/login", limiter, async (req, res) => {
     const body = loginSchema.parse(req.body);
+    if (failures.over(body.email)) return void res.status(429).json({ error: TOO_MANY });
     const row = db.prepare("SELECT id, email, name, password_hash, policy_version, suspended_at FROM users WHERE email = ?").get(body.email) as
       | (UserInfo & { password_hash: string; policy_version: string | null; suspended_at: string | null })
       | undefined;
@@ -117,6 +133,7 @@ export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u:
       return;
     }
     if (!row || !ok) {
+      failures.hit(body.email);
       res.status(401).json({ error: "Email or password is incorrect." });
       return;
     }
@@ -132,7 +149,7 @@ export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u:
   });
 
   router.post("/logout", (req, res) => {
-    const token = req.cookies?.[SESSION_COOKIE];
+    const token = sessionToken(req);
     if (token) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token));
     res.clearCookie(SESSION_COOKIE, { path: "/" });
     res.json({ ok: true });
@@ -161,6 +178,14 @@ export function authRouter(db: DB, opts: { secureCookies: boolean; isAdmin?: (u:
 }
 
 /** Attaches req.user when a valid session cookie is present. */
+/** The session token a request carries: the browser's cookie, or "Authorization: Bearer <token>" from tools. */
+export function sessionToken(req: Request): string | undefined {
+  // Browsers never add an Authorization header on their own, so a bearer token doesn't open a way
+  // around the cross-site protections.
+  const bearer = /^Bearer\s+([A-Za-z0-9_-]{20,200})$/i.exec(req.get("authorization") ?? "")?.[1];
+  return req.cookies?.[SESSION_COOKIE] ?? bearer;
+}
+
 export function loadUser(db: DB) {
   const lookup = db.prepare(
     "SELECT u.id, u.email, u.name, u.policy_version, s.expires_at FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND u.suspended_at IS NULL",
@@ -172,11 +197,7 @@ export function loadUser(db: DB) {
       purge.run(new Date().toISOString());
       lastPurge = Date.now();
     }
-    // The browser sends the session cookie; tools (an API security scanner, say) can send the same
-    // session token as "Authorization: Bearer <token>". Browsers never add that header on their own,
-    // so it doesn't open a way around the cross-site protections.
-    const bearer = /^Bearer\s+([A-Za-z0-9_-]{20,200})$/i.exec(req.get("authorization") ?? "")?.[1];
-    const token = req.cookies?.[SESSION_COOKIE] ?? bearer;
+    const token = sessionToken(req);
     if (token) {
       const row = lookup.get(sha256(token)) as (UserInfo & { expires_at: string; policy_version: string | null }) | undefined;
       if (row && row.expires_at > new Date().toISOString()) {

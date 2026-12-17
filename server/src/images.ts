@@ -94,7 +94,8 @@ export function publicImagesRouter(db: DB) {
   const router = Router({ mergeParams: true });
   router.get("/:imageId", (req, res) => {
     const id = (req.params as unknown as { id: string }).id;
-    const published = db.prepare("SELECT 1 FROM projects WHERE id = ? AND public_view = 1").get(id);
+    // Like the public database itself: closed when its owner's account is suspended.
+    const published = db.prepare("SELECT 1 FROM projects p JOIN users o ON o.id = p.user_id WHERE p.id = ? AND p.public_view = 1 AND o.suspended_at IS NULL").get(id);
     if (!published || !IMAGE_ID.test(req.params.imageId)) throw httpError(404, "Picture not found.");
     send(res, db.prepare("SELECT mime, data FROM images WHERE project_id = ? AND id = ?").get(id, req.params.imageId) as { mime: string; data: Buffer } | undefined);
   });
