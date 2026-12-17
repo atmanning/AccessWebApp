@@ -47,6 +47,13 @@ export interface AppOptions {
   sheets?: SheetsOptions;
 }
 
+const PERMISSIONS_POLICY = [
+  "camera=(self)",
+  "fullscreen=(self)",
+  "clipboard-write=(self)",
+  ...["microphone", "geolocation", "payment", "usb", "serial", "bluetooth", "midi", "magnetometer", "gyroscope", "accelerometer", "display-capture"].map((f) => `${f}=()`),
+].join(", ");
+
 /** The HTTP methods the app answers. */
 const ALLOWED_METHODS = ["GET", "HEAD", "POST", "PUT", "DELETE"];
 
@@ -72,6 +79,17 @@ export function createApp(opts: AppOptions) {
   app.use((req, res, next) => {
     if (ALLOWED_METHODS.includes(req.method)) return next();
     res.set("Allow", ALLOWED_METHODS.join(", ")).status(405).json({ error: "Method not allowed." });
+  });
+  // Browser features: only the camera (Scan station), full screen and copying to the clipboard are used.
+  app.use((_req, res, next) => {
+    res.set("Permissions-Policy", PERMISSIONS_POLICY);
+    next();
+  });
+  // Account and database data is never kept by a browser or proxy cache (routes that serve
+  // fixed content, like pictures, set their own caching).
+  app.use("/api", (_req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    next();
   });
   const logDays = opts.logDays ?? 90;
   const activityLog = createActivityLog(opts.db, { retentionDays: logDays });
@@ -121,7 +139,10 @@ export function createApp(opts: AppOptions) {
 
   if (opts.staticDir && fs.existsSync(opts.staticDir)) {
     app.use(express.static(opts.staticDir, { index: false, maxAge: "1h" }));
-    app.get(/^\/(?!api\/).*/, (_req, res) => res.sendFile(path.join(opts.staticDir!, "index.html")));
+    // Hidden files (/.env, /.git/…) don't exist: say so rather than serving the app's page.
+    // Nor do files that weren't found above (a missing /assets/x.js, /favicon.png…).
+    app.get(/(^|\/)\.[^/]*|\.[A-Za-z0-9]{1,8}$/, (_req, res) => res.status(404).type("text/plain").send("Not found"));
+    app.get(/^\/(?!api\/).*/, (_req, res) => res.set("Cache-Control", "no-store").sendFile(path.join(opts.staticDir!, "index.html")));
     // The pages are only read.
     app.use((req, res, next) => {
       if (req.path.startsWith("/api/")) return next();

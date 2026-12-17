@@ -71,7 +71,11 @@ describe("auth", () => {
       expect(r.status, method).toBe(405);
       expect(r.headers.allow).toBe("GET, HEAD, POST, PUT, DELETE");
     }
-    expect((await request(app).get("/api/auth/policy")).status).toBe(200);
+    const ok = await request(app).get("/api/auth/policy");
+    expect(ok.status).toBe(200);
+    // Account data isn't cached, and unused browser features are switched off.
+    expect(ok.headers["cache-control"]).toBe("no-store");
+    expect(ok.headers["permissions-policy"]).toMatch(/camera=\(self\).*microphone=\(\).*geolocation=\(\)/);
   });
 
   it("requires JSON for writes and a session for projects", async () => {
