@@ -81,11 +81,56 @@ export const fieldSchema = z.object({
       displayColumn: z.string().max(64).optional(),
       /** Only values in the list can be entered (default Yes). */
       limitToList: z.boolean().optional(),
+      /**
+       * Allow Multiple Values (Access's multivalued lookup field): several choices per record, stored
+       * as the bound values in list order, separated by ", " (e.g. "Red, Blue" or "3, 7").
+       */
+      multiple: z.boolean().optional(),
     })
     .optional(),
 });
 export type Field = z.infer<typeof fieldSchema>;
 export type FieldLookup = NonNullable<Field["lookup"]>;
+/** A multivalued lookup field (Allow Multiple Values). */
+export const isMultiValued = (f?: Pick<Field, "lookup"> | null): boolean => !!f?.lookup?.multiple;
+/** How a multivalued field's values are separated when stored and shown, as in Access ("Red, Blue"). */
+export const MULTI_SEPARATOR = ", ";
+/**
+ * A multivalued field's values. With `known` (the list's stored values), values that themselves
+ * contain commas are still found whole; otherwise values are split at commas.
+ */
+export function splitMulti(v: unknown, known?: readonly string[]): string[] {
+  if (v === null || v === undefined || v === "") return [];
+  const text = String(v).trim();
+  if (!text) return [];
+  if (known?.length) {
+    const sorted = [...known].filter(Boolean).sort((a, b) => b.length - a.length);
+    const out: string[] = [];
+    let rest = text;
+    while (rest) {
+      const hit = sorted.find((k) => rest.toLowerCase().startsWith(k.toLowerCase()) && (rest.length === k.length || /^\s*[,;]/.test(rest.slice(k.length))));
+      const part = hit ?? rest.split(/\s*[,;]\s*/)[0];
+      out.push(hit ? rest.slice(0, hit.length) : part);
+      rest = rest.slice(part.length).replace(/^\s*[,;]\s*/, "");
+      if (!part) break;
+    }
+    return out.map((x) => x.trim()).filter(Boolean);
+  }
+  return text.split(/\s*[,;]\s*/).filter(Boolean);
+}
+/** Values joined for storing (duplicates dropped; in `order` when given, as Access lists them). */
+export function joinMulti(values: readonly string[], order?: readonly string[]): string {
+  const uniq = [...new Set(values.map((x) => x.trim()).filter(Boolean))];
+  if (order?.length) {
+    const pos = (x: string) => {
+      const i = order.findIndex((o) => o.toLowerCase() === x.toLowerCase());
+      return i < 0 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    uniq.sort((a, b) => pos(a) - pos(b));
+  }
+  return uniq.join(MULTI_SEPARATOR);
+}
+
 /** Field types that can have a lookup. */
 export const LOOKUP_TYPES: readonly FieldType[] = ["ShortText", "Number"];
 

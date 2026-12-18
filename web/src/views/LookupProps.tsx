@@ -27,6 +27,7 @@ export const LOOKUP_HELP: Record<string, string> = {
   boundColumn: "The field of the row source whose value is stored in this field, usually the related table's key.",
   displayColumn: "The field of the row source that's shown in place of the stored value, such as a name.",
   limitToList: "Only allow values that are in the list.",
+  multiple: "Allow more than one value to be picked for each record (a multivalued field). The values are shown separated by commas.",
 };
 
 /** A source as one combo value: "table:<id>" or "query:<id>". */
@@ -139,7 +140,13 @@ export function LookupTab(props: {
               value={l.rowSourceType === "values" ? "values" : "table"}
               ariaLabel="Row Source Type"
               options={[...ROW_SOURCE_TYPE_OPTIONS]}
-              onChange={(v) => props.onChange(v === "values" ? { display: l.display, rowSourceType: "values", rowSource: "", limitToList: l.limitToList } : { display: l.display, rowSourceType: "table", rowSource: "", limitToList: l.limitToList })}
+              onChange={(v) =>
+                props.onChange(
+                  v === "values"
+                    ? { display: l.display, rowSourceType: "values", rowSource: "", limitToList: l.limitToList, multiple: l.multiple }
+                    : { display: l.display, rowSourceType: "table", rowSource: "", limitToList: l.limitToList, multiple: l.multiple },
+                )
+              }
             />,
           )}
           {l.rowSourceType === "values"
@@ -172,6 +179,7 @@ export function LookupTab(props: {
                       rowSourceType: kind,
                       rowSource: id,
                       limitToList: l.limitToList,
+                      multiple: l.multiple,
                       ...(t && key ? { boundColumn: key, displayColumn: defaultDisplay(t, key) } : {}),
                     });
                   }}
@@ -202,6 +210,19 @@ export function LookupTab(props: {
                 { value: "No", label: "No" },
               ]}
               onChange={(v) => set({ limitToList: v === "Yes" ? undefined : false })}
+            />,
+          )}
+          {row(
+            "Allow Multiple Values",
+            LOOKUP_HELP.multiple,
+            <ComboBox
+              value={l.multiple ? "Yes" : "No"}
+              ariaLabel="Allow Multiple Values"
+              options={[
+                { value: "Yes", label: "Yes" },
+                { value: "No", label: "No" },
+              ]}
+              onChange={(v) => set({ multiple: v === "Yes" ? true : undefined })}
             />,
           )}
         </>
@@ -239,6 +260,7 @@ export function LookupWizard(props: { table: TableDef; field: Field; onClose: ()
   const [display, setDisplay] = useState(start?.displayColumn ?? "");
   const [values, setValues] = useState(start?.rowSourceType === "values" ? start.rowSource.split(";").map((v) => v.trim().replace(/^"(.*)"$/, "$1")).join("\n") : "");
   const [limit, setLimit] = useState(start?.limitToList !== false);
+  const [multiple, setMultiple] = useState(!!start?.multiple);
   const related = !!table && ws.doc.relationships.some((r) => r.toTable === props.table.id && r.toField === props.field.id && r.fromTable === table.id);
   const [relate, setRelate] = useState(!related);
 
@@ -275,11 +297,20 @@ export function LookupWizard(props: { table: TableDef; field: Field; onClose: ()
                           .map((v) => `"${v.replace(/"/g, "")}"`)
                           .join(";"),
                         ...(limit ? {} : { limitToList: false }),
+                        ...(multiple ? { multiple: true } : {}),
                       },
                       relate: false,
                     }
                   : {
-                      lookup: { display: "combo", rowSourceType: kind, rowSource: id, boundColumn: boundName, displayColumn: displayName, ...(limit ? {} : { limitToList: false }) },
+                      lookup: {
+                        display: "combo",
+                        rowSourceType: kind,
+                        rowSource: id,
+                        boundColumn: boundName,
+                        displayColumn: displayName,
+                        ...(limit ? {} : { limitToList: false }),
+                        ...(multiple ? { multiple: true } : {}),
+                      },
                       relate: kind === "table" && relate && !related,
                     },
               )
@@ -321,7 +352,7 @@ export function LookupWizard(props: { table: TableDef; field: Field; onClose: ()
                 <span />
                 <label className="lw-check">
                   <input type="checkbox" checked={related || relate} disabled={related} onChange={(e) => setRelate(e.target.checked)} />
-                  {related ? "Related to this table already" : "Enable data integrity (create a relationship)"}
+                  {related ? "Related to this table already" : multiple ? "Create a relationship (data integrity can't be enforced for multiple values)" : "Enable data integrity (create a relationship)"}
                 </label>
               </>
             )}
@@ -332,6 +363,10 @@ export function LookupWizard(props: { table: TableDef; field: Field; onClose: ()
         <label className="lw-check">
           <input type="checkbox" checked={limit} onChange={(e) => setLimit(e.target.checked)} />
           Limit to list (only values from the list can be entered)
+        </label>
+        <label className="lw-check">
+          <input type="checkbox" checked={multiple} disabled={!!props.field.primaryKey} onChange={(e) => setMultiple(e.target.checked)} />
+          Allow Multiple Values (pick several for each record)
         </label>
       </div>
     </Modal>

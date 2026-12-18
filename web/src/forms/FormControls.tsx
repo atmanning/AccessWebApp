@@ -9,7 +9,8 @@ import { SubformDesign } from "./subform";
 import { CalendarButton, DatePicker, type DatePickerHandle } from "../ui/DatePicker";
 import { ImageDialog } from "../views/ImageDialog";
 import { pictureIn } from "../ui/images";
-import { fontStack, type CellValue, type Field, type FormControl } from "../../../shared/model";
+import { fontStack, isMultiValued, joinMulti, splitMulti, type CellValue, type Field, type FormControl } from "../../../shared/model";
+import { multiChoices, multiLabels, MultiValueList } from "../ui/MultiValueList";
 import { editText, formatValue, isNumericType } from "../engine/values";
 import { acceptsDateText } from "../ui/dateKeys";
 import { useWorkspace } from "../workspace/context";
@@ -252,6 +253,9 @@ function LiveInput({ c, run, ts, bs, id }: { c: FormControl; run: RunProps; ts: 
   if (c.type === "image") return <ImageInput c={c} run={run} style={style} id={id} />;
   const num = isNumericType(field?.type) ? "num" : "";
 
+  if ((c.type === "combobox" || c.type === "listbox") && isMultiValued(field)) {
+    return <MultiInput c={c} run={run} style={style} id={id} />;
+  }
   if (c.type === "combobox" || c.type === "listbox") {
     const current = value === null || value === undefined ? "" : String(value);
     const opts: ChoiceOption[] = run.options ?? [];
@@ -323,6 +327,108 @@ function LiveInput({ c, run, ts, bs, id }: { c: FormControl; run: RunProps; ts: 
       style={style}
       onBlur={(e) => e.target.value !== initial && run.onCommit(e.target.value)}
     />
+  );
+}
+
+/**
+ * A combo box or list box bound to a field that allows multiple values: a list box shows a check box
+ * for each choice; a combo box shows the chosen values and opens a check-box list with OK / Cancel.
+ */
+function MultiInput({ c, run, style, id }: { c: FormControl; run: RunProps; style: CSSProperties; id?: string }) {
+  const opts: ChoiceOption[] = run.options ?? [];
+  const order = opts.map((o) => o.value);
+  const current = splitMulti(run.value, order);
+  const [open, setOpen] = useState<string[] | null>(null);
+  const [hi, setHi] = useState(0);
+  const box = useRef<HTMLDivElement>(null);
+  const has = (list: readonly string[], v: string) => list.some((x) => x.toLowerCase() === v.toLowerCase());
+  const toggled = (list: string[], v: string) => (has(list, v) ? list.filter((x) => x.toLowerCase() !== v.toLowerCase()) : [...list, v]);
+  const save = (list: string[]) => {
+    const next = joinMulti(list, order);
+    if (next !== joinMulti(current, order)) run.onCommit(next);
+  };
+
+  if (c.type === "listbox") {
+    const choices = multiChoices(opts, current);
+    return (
+      <div className="fc-input fc-list" role="listbox" aria-multiselectable="true" id={id} aria-readonly={run.readOnly} tabIndex={run.readOnly ? -1 : 0} style={style}>
+        {choices.map((o) => (
+          <label key={o.value} role="option" aria-selected={has(current, o.value)} className="fc-list-item fc-check-item">
+            <input type="checkbox" checked={has(current, o.value)} disabled={run.readOnly} onChange={() => save(toggled(current, o.value))} />
+            <span>{o.label || " "}</span>
+          </label>
+        ))}
+        {!choices.length && <div className="fc-list-item fc-muted">(no items)</div>}
+      </div>
+    );
+  }
+  const text = multiLabels(current, opts);
+  if (run.readOnly) {
+    return (
+      <div id={id} className="fc-input readonly" style={style} tabIndex={-1}>
+        {text}
+      </div>
+    );
+  }
+  const choices = open ? multiChoices(opts, open) : [];
+  return (
+    <div
+      ref={box}
+      id={id}
+      className="fc-input combo fc-multi-combo"
+      role="combobox"
+      aria-expanded={!!open}
+      tabIndex={0}
+      style={style}
+      title={text}
+      onClick={() => (open ? setOpen(null) : (setOpen(current), setHi(0)))}
+      onKeyDown={(e) => {
+        if (!open && (e.key === "F4" || (e.altKey && e.key === "ArrowDown") || e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          setOpen(current);
+          setHi(0);
+        } else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+          e.preventDefault();
+          setHi((h) => Math.max(0, Math.min(choices.length - 1, h + (e.key === "ArrowDown" ? 1 : -1))));
+        } else if (open && e.key === " ") {
+          e.preventDefault();
+          if (choices[hi]) setOpen(toggled(open, choices[hi].value));
+        } else if (open && e.key === "Enter") {
+          e.preventDefault();
+          save(open);
+          setOpen(null);
+        } else if (open && e.key === "Escape") {
+          e.preventDefault();
+          setOpen(null);
+        }
+      }}
+      onBlur={(e) => {
+        if (open && !(e.relatedTarget instanceof Node && document.querySelector(".multi-list")?.contains(e.relatedTarget))) {
+          save(open);
+          setOpen(null);
+        }
+      }}
+    >
+      <span className="fc-multi-text">{text || c.placeholder || ""}</span>
+      <span className="fc-caret" aria-hidden="true">
+        ▾
+      </span>
+      {open && (
+        <MultiValueList
+          anchor={box}
+          options={opts}
+          checked={open}
+          hi={hi}
+          onHover={setHi}
+          onToggle={(v) => setOpen(toggled(open, v))}
+          onOk={() => {
+            save(open);
+            setOpen(null);
+          }}
+          onCancel={() => setOpen(null)}
+        />
+      )}
+    </div>
   );
 }
 

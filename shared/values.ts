@@ -1,4 +1,4 @@
-import { IMAGE_ID, type CellValue, type Field } from "./model.js";
+import { IMAGE_ID, isMultiValued, joinMulti, splitMulti, type CellValue, type Field } from "./model.js";
 import { parseAccessDate } from "./dates.js";
 
 export type ParseResult = { ok: true; value: CellValue } | { ok: false; error: string };
@@ -14,6 +14,18 @@ const NUMBER_LIMITS: Record<string, [number, number, boolean]> = {
 /** Turns what the user typed into a stored value, the way Access validates a cell. */
 export function parseInput(field: Field, input: string | boolean): ParseResult {
   if (typeof input === "boolean") return { ok: true, value: input };
+  if (isMultiValued(field)) {
+    // Each value must suit the field's type (a list of keys is a list of numbers); stored as text.
+    const parts = splitMulti(input);
+    const single: Field = { ...field, lookup: undefined };
+    for (const part of parts) {
+      const r = parseInput(single, part);
+      if (!r.ok) return r;
+    }
+    const joined = joinMulti(parts);
+    if (joined.length > 4000) return { ok: false, error: `${field.name} has too many values selected. Please choose fewer.` };
+    return { ok: true, value: joined || null };
+  }
   const s = input.trim();
   if (s === "") return { ok: true, value: field.type === "YesNo" ? false : null };
   switch (field.type) {
@@ -55,6 +67,7 @@ const currency = new Intl.NumberFormat(undefined, { style: "currency", currency:
 
 export function formatValue(field: Pick<Field, "type"> | undefined, v: CellValue | undefined): string {
   if (v === null || v === undefined || v === "") return "";
+  if (isMultiValued(field as Field)) return String(v);
   switch (field?.type) {
     case "Currency":
       return typeof v === "number" ? currency.format(v) : String(v);
@@ -106,6 +119,7 @@ export function formatDate(iso: string): string {
 /** Value shown in an edit box (raw rather than formatted, so it round-trips). */
 export function editText(field: Field, v: CellValue | undefined): string {
   if (v === null || v === undefined) return "";
+  if (isMultiValued(field)) return String(v);
   if (field.type === "DateTime") return formatDate(String(v));
   return String(v);
 }
@@ -113,8 +127,16 @@ export function editText(field: Field, v: CellValue | undefined): string {
 /** Converts data when a field's type changes. Returns how many values couldn't be kept. */
 export function convertValue(field: Field, v: CellValue | undefined): { value: CellValue; lost: boolean } {
   if (v === null || v === undefined || v === "") return { value: field.type === "YesNo" ? false : null, lost: false };
-  const asText = typeof v === "boolean" ? (v ? "Yes" : "No") : field.type === "DateTime" ? String(v) : String(v);
+  let asText = typeof v === "boolean" ? (v ? "Yes" : "No") : field.type === "DateTime" ? String(v) : String(v);
+  // No longer multivalued: keep the first value.
+  let lostExtra = false;
+  if (!isMultiValued(field) && typeof v === "string" && /[,;]/.test(v) && field.type !== "ShortText" && field.type !== "LongText") {
+    const parts = splitMulti(v);
+    lostExtra = parts.length > 1;
+    asText = parts[0] ?? "";
+  }
   const r = parseInput(field, asText);
+  if (r.ok && lostExtra) return { value: r.value, lost: true };
   if (r.ok) return { value: r.value, lost: false };
   if (field.type === "ShortText") return { value: asText.slice(0, field.size ?? 255), lost: true };
   return { value: null, lost: true };

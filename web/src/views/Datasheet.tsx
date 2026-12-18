@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { CellValue, Field } from "../../../shared/model";
+import { joinMulti, splitMulti, type CellValue, type Field } from "../../../shared/model";
+import { multiChoices, multiLabels, MultiValueList } from "../ui/MultiValueList";
 import { editText, formatValue, isNumericType, isRequiredField } from "../engine/values";
 import { computeTotal, TOTAL_LABELS, totalsFor } from "./totals";
 import type { TotalKind } from "../../../shared/model";
@@ -113,7 +114,8 @@ export const Datasheet = forwardRef<DatasheetHandle, DatasheetProps>(function Da
   // The drop-down calendar of a Date/Time cell being edited.
   const [calOpen, setCalOpen] = useState(false);
   const picker = useRef<DatePickerHandle>(null);
-  const [editing, setEditing] = useState<{ text: string; list?: boolean; hi?: number; typed?: boolean } | null>(null);
+  // `checked`: a multivalued lookup's chosen values while its check-box list is open.
+  const [editing, setEditing] = useState<{ text: string; list?: boolean; hi?: number; typed?: boolean; checked?: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [widths, setWidths] = useState<Record<string, number>>(() => ({ ...(p.savedWidths ?? {}) }));
   const widthsRef = useRef(widths);
@@ -145,6 +147,7 @@ export const Datasheet = forwardRef<DatasheetHandle, DatasheetProps>(function Da
   const shown = (c: number, v: CellValue): string => {
     const col = p.columns[c];
     const m = labelMaps[c];
+    if (col?.lookup?.multiple) return multiLabels(splitMulti(v, col.lookup.options.map((o) => o.value)), col.lookup.options);
     if (m && v !== null && v !== undefined && v !== "") return m.get(col.field ? editText(col.field, v) : String(v)) ?? formatValue(col.field, v);
     if (col?.format && v !== null && v !== undefined && v !== "") return col.format(v);
     return formatValue(col?.field, v);
@@ -260,6 +263,13 @@ export const Datasheet = forwardRef<DatasheetHandle, DatasheetProps>(function Da
     const field = p.columns[cell.c].field;
     if (field?.type === "YesNo") return toggle();
     if (p.columns[cell.c].image) return setPicture({ ...cell });
+    const mv = p.columns[cell.c].lookup;
+    if (mv?.multiple) {
+      // Multiple values: a check-box list, like Access (nothing to type).
+      setEditing({ text: "", list: true, hi: 0, checked: splitMulti(valueAt(cell.r, cell.c), mv.options.map((o) => o.value)) });
+      setError(null);
+      return;
+    }
     if (p.columns[cell.c].lookup) {
       // Lookups edit the display text; typing filters the list, like an Access combo box.
       const v = valueAt(cell.r, cell.c);
@@ -277,7 +287,7 @@ export const Datasheet = forwardRef<DatasheetHandle, DatasheetProps>(function Da
   /** Saves the cell being edited (or `override`), then moves by rows/columns. */
   const commitAndMove = (dr: number, dc: number, override?: string) => {
     const wasNew = isNewRow(cell.r);
-    const added = wasNew && (override ?? editing?.text ?? "") !== "";
+    const added = wasNew && ((override ?? editing?.text ?? "") !== "" || !!editing?.checked?.length);
     if (!commit(override)) return;
     // A record typed into the new row is now the last record; the new row is below it.
     const from = added ? count : cell.r;
@@ -315,7 +325,15 @@ export const Datasheet = forwardRef<DatasheetHandle, DatasheetProps>(function Da
     const field = p.columns[cell.c]?.field;
     const original = isNewRow(cell.r) ? "" : field ? editText(field, valueAt(cell.r, cell.c)) : "";
     let text = override ?? editing.text;
-    if (p.columns[cell.c]?.lookup) {
+    const mvl = p.columns[cell.c]?.lookup;
+    if (mvl?.multiple) {
+      const order = mvl.options.map((o) => o.value);
+      text = override ?? joinMulti(editing.checked ?? [], order);
+      if (joinMulti(splitMulti(original, order), order) === text) {
+        setEditing(null);
+        return true;
+      }
+    } else if (p.columns[cell.c]?.lookup) {
       const r = lookupValue(cell.c, text);
       if ("error" in r) {
         setError(r.error);
@@ -706,6 +724,84 @@ export const Datasheet = forwardRef<DatasheetHandle, DatasheetProps>(function Da
                       type === "YesNo" ? "center" : "",
                       !newRow && p.cellWarning?.(order[r], c) ? "cell-warning" : "",
                     ].join(" ");
+                    if (active && editing && col.lookup?.multiple) {
+                      const lk = col.lookup;
+                      const checked = editing.checked ?? [];
+                      const choices = multiChoices(lk.options, checked);
+                      const hi = Math.min(editing.hi ?? 0, Math.max(0, choices.length - 1));
+                      const toggle = (value: string) => {
+                        const has = checked.some((x) => x.toLowerCase() === value.toLowerCase());
+                        setEditing({ ...editing, checked: has ? checked.filter((x) => x.toLowerCase() !== value.toLowerCase()) : [...checked, value] });
+                      };
+                      const ok = () => {
+                        if (commit()) scroller.current?.focus();
+                      };
+                      const cancel = () => {
+                        setEditing(null);
+                        setError(null);
+                        scroller.current?.focus();
+                      };
+                      return (
+                        <td key={col.key} className={`${cls} editing lookup-cell ${error ? "has-error" : ""}`}>
+                          <input
+                            ref={editorRef}
+                            className="cell-editor"
+                            readOnly
+                            value={multiLabels(checked, lk.options)}
+                            aria-label={col.label}
+                            role="combobox"
+                            aria-expanded={!!editing.list}
+                            onKeyDown={(e) => {
+                              e.stopPropagation();
+                              if ((e.altKey && e.key === "ArrowDown") || e.key === "F4") {
+                                e.preventDefault();
+                                setEditing({ ...editing, list: !editing.list });
+                              } else if (editing.list && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+                                e.preventDefault();
+                                setEditing({ ...editing, hi: Math.max(0, Math.min(choices.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1))) });
+                              } else if (editing.list && e.key === " ") {
+                                e.preventDefault();
+                                if (choices[hi]) toggle(choices[hi].value);
+                              } else if (e.key === "Escape") {
+                                e.preventDefault();
+                                cancel();
+                              } else if (e.key === "Enter") {
+                                e.preventDefault();
+                                commitAndMove(1, 0);
+                              } else onKeyDown(e);
+                            }}
+                            onBlur={(e) => {
+                              if (!scroller.current?.contains(e.relatedTarget as Node) && !listRef.current?.contains(e.relatedTarget as Node)) commit();
+                            }}
+                          />
+                          <button
+                            className="lookup-arrow"
+                            tabIndex={-1}
+                            aria-label={`Open ${col.label} list`}
+                            onMouseDown={(e) => {
+                              e.preventDefault();
+                              setEditing({ ...editing, list: !editing.list });
+                            }}
+                          >
+                            ▾
+                          </button>
+                          {editing.list && (
+                            <MultiValueList
+                              anchor={editorRef}
+                              listRef={listRef}
+                              options={lk.options}
+                              checked={checked}
+                              hi={hi}
+                              loading={lk.loading}
+                              onHover={(i) => setEditing({ ...editing, hi: i })}
+                              onToggle={toggle}
+                              onOk={ok}
+                              onCancel={cancel}
+                            />
+                          )}
+                        </td>
+                      );
+                    }
                     if (active && editing && col.lookup) {
                       const matches = lookupMatches(c, editing.text, editing.typed);
                       const hi = Math.min(editing.hi ?? 0, Math.max(0, matches.length - 1));

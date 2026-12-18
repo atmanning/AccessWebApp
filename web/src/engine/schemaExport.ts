@@ -245,9 +245,10 @@ function typeText(f: Field) {
 function lookupText(doc: ProjectDoc, f: Field) {
   const l = f.lookup;
   if (!l) return "";
-  if (l.rowSourceType === "values") return `Value list: ${l.rowSource}`;
+  const multi = l.multiple ? " (multiple values)" : "";
+  if (l.rowSourceType === "values") return `Value list: ${l.rowSource}${multi}`;
   const src = l.rowSourceType === "table" ? doc.tables.find((t) => t.id === l.rowSource)?.name : doc.queries.find((q) => q.id === l.rowSource)?.name;
-  return `${src ?? "?"}: stores ${l.boundColumn ?? "first field"}, shows ${l.displayColumn ?? "second field"}`;
+  return `${src ?? "?"}: stores ${l.boundColumn ?? "first field"}, shows ${l.displayColumn ?? "second field"}${multi}`;
 }
 
 const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");

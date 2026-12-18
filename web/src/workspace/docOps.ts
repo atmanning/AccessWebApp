@@ -1,7 +1,10 @@
 /** Pure helpers that change a project document (used inside immer recipes). */
 import {
   defaultFieldProps,
+  isMultiValued,
   LOOKUP_TYPES,
+  splitMulti,
+  type FieldLookup,
   NAME_PATTERN,
   type Field,
   type FieldType,
@@ -9,7 +12,7 @@ import {
   type ProjectDoc,
   type TableDef,
 } from "../../../shared/model";
-import { convertValue } from "../engine/values";
+import { convertValue, parseInput } from "../engine/values";
 import { outputNamesOf, renameColumnInExpr, renameColumnInSql, renameSourceInExpr, renameSourceInSql, sourcesOf } from "../engine/renameRefs";
 
 export const newId = (prefix: string) => `${prefix}_${Math.random().toString(36).slice(2, 10)}${Date.now().toString(36).slice(-4)}`;
@@ -260,6 +263,50 @@ export function renameColumnEverywhere(doc: ProjectDoc, source: { kind: "table" 
 }
 
 /** Changes a field's type, converting existing data. Returns how many values were lost. */
+/** Records of a multivalued field holding more than one value (lost if it stops allowing multiple values). */
+export function countMultiValueRecords(table: TableDef, fieldId: string): number {
+  return table.rows.filter((r) => splitMulti(r[fieldId]).length > 1).length;
+}
+
+/**
+ * Sets a field's lookup, converting its data when Allow Multiple Values changes: single values
+ * become one-value lists ("3"); turning it off keeps each record's first value. Relationships on a
+ * multivalued field can't enforce referential integrity (as in Access), so that's turned off.
+ * Returns what changed, for the status bar.
+ */
+export function setFieldLookup(doc: ProjectDoc, table: TableDef, fieldId: string, lookup: FieldLookup | undefined): { trimmed: number; unenforced: number } {
+  const f = table.fields.find((x) => x.id === fieldId);
+  if (!f) return { trimmed: 0, unenforced: 0 };
+  const was = isMultiValued(f);
+  if (lookup) f.lookup = lookup;
+  else delete f.lookup;
+  const now = isMultiValued(f);
+  let trimmed = 0;
+  let unenforced = 0;
+  if (!was && now) {
+    for (const r of table.rows) {
+      const v = r[f.id];
+      r[f.id] = v === null || v === undefined || v === "" ? null : String(v);
+    }
+    for (const rel of doc.relationships) {
+      if (rel.enforce && ((rel.toTable === table.id && rel.toField === f.id) || (rel.fromTable === table.id && rel.fromField === f.id))) {
+        rel.enforce = false;
+        delete rel.cascadeUpdate;
+        delete rel.cascadeDelete;
+        unenforced++;
+      }
+    }
+  } else if (was && !now) {
+    for (const r of table.rows) {
+      const parts = splitMulti(r[f.id]);
+      if (parts.length > 1) trimmed++;
+      const p = parts.length ? parseInput(f, parts[0]) : null;
+      r[f.id] = p && p.ok ? p.value : null;
+    }
+  }
+  return { trimmed, unenforced };
+}
+
 export function changeFieldType(table: TableDef, fieldId: string, type: FieldType): number {
   const f = table.fields.find((x) => x.id === fieldId);
   if (!f || f.type === type) return 0;

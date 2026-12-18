@@ -19,6 +19,8 @@ export interface ColumnLookup {
   options: LookupOption[];
   /** Only values in the list can be entered. */
   limit: boolean;
+  /** Allow Multiple Values: several choices per record, stored "a, b". */
+  multiple?: boolean;
   /** Still reading a query's rows. */
   loading?: boolean;
 }
@@ -91,7 +93,7 @@ export function useFieldLookups(doc: ProjectDoc, fields: (Field | undefined)[]):
   return useMemo(() => {
     const result: Record<string, ColumnLookup> = {};
     for (const f of withLookup) {
-      result[f.id] = { options: loaded[f.id] ?? [], limit: f.lookup.limitToList !== false, loading: !loaded[f.id] };
+      result[f.id] = { options: loaded[f.id] ?? [], limit: f.lookup.limitToList !== false, loading: !loaded[f.id], ...(f.lookup.multiple ? { multiple: true } : {}) };
     }
     return result;
   }, [key, loaded]); // eslint-disable-line react-hooks/exhaustive-deps

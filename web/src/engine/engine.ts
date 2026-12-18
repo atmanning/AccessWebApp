@@ -44,6 +44,7 @@ export const preloadSql = () => loadSql().then(() => undefined);
 const ident = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 function sqliteType(f: Field) {
+  if (f.lookup?.multiple) return "TEXT"; // "Red, Blue" / "3, 7"
   switch (f.type) {
     case "AutoNumber":
     case "YesNo":

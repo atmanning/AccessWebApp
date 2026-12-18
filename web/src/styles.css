@@ -1111,3 +1111,11 @@ button.props-tab.active { background: #fff; font-weight: 600; }
 .cross-join-icon { color: #9a6700; font-size: 16px; line-height: 1.2; }
 .cross-join-bar button { flex-shrink: 0; background: #fff; border: 1px solid var(--border-strong); padding: 2px 10px; }
 .cross-join-bar button:hover:not(:disabled) { background: #fffbe6; border-color: #9a6700; }
+
+/* A multivalued lookup's drop-down: check boxes, then OK / Cancel (like Access). */
+.multi-list { display: flex; flex-direction: column; overflow: hidden; }
+.multi-options { overflow-y: auto; flex: 1; min-height: 0; }
+.multi-option { display: flex; align-items: center; gap: 6px; }
+.multi-option input { margin: 0; }
+.multi-buttons { display: flex; justify-content: flex-end; gap: 6px; padding: 5px 6px; border-top: 1px solid var(--border); background: #f7f7f7; }
+.multi-buttons button { min-width: 64px; padding: 2px 10px; }

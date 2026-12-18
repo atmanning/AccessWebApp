@@ -7,7 +7,9 @@ import {
   INDEX_LABELS,
   INDEX_OPTIONS,
   NUMBER_SIZES,
+  isMultiValued,
   type Field,
+  type FieldLookup,
   type FieldType,
   type ProjectDoc,
   type TableDef,
@@ -19,7 +21,7 @@ import { useDialogs } from "../ui/dialogs";
 import { ComboBox } from "../ui/ComboBox";
 import { KeyIcon } from "../ui/icons";
 import { useCommands, useWorkspace } from "../workspace/context";
-import { changeFieldType, countLostOnTypeChange, deleteField, newId, renameField, uniqueFieldName, validateFieldName } from "../workspace/docOps";
+import { changeFieldType, countLostOnTypeChange, countMultiValueRecords, deleteField, setFieldLookup, newId, renameField, uniqueFieldName, validateFieldName } from "../workspace/docOps";
 import { LookupTab, LookupWizard, type WizardResult } from "./LookupProps";
 
 // "Lookup Wizard..." sits in the Data Type list, as in Access.
@@ -152,9 +154,12 @@ export function TableDesign({ table, tabKey }: { table: TableDef; tabKey: string
 
   /** Makes these fields the primary key (several: their combination); [] removes the key. */
   const setPrimaryKey = async (ids: string[]) => {
-    const unsuitable = ids.map((id) => table.fields.find((f) => f.id === id)).find((f) => f && (f.type === "LongText" || f.type === "Image"));
+    const unsuitable = ids.map((id) => table.fields.find((f) => f.id === id)).find((f) => f && (f.type === "LongText" || f.type === "Image" || isMultiValued(f)));
     if (unsuitable) {
-      await dialogs.alert("Microsoft Access Web", `${unsuitable.name} can't be part of a primary key, because it's ${unsuitable.type === "Image" ? "a picture" : "Long Text"}.`);
+      await dialogs.alert(
+        "Microsoft Access Web",
+        `${unsuitable.name} can't be part of a primary key, because it ${isMultiValued(unsuitable) ? "allows multiple values" : unsuitable.type === "Image" ? "is a picture" : "is Long Text"}.`,
+      );
       return;
     }
     const already = !ids.length;
@@ -220,6 +225,37 @@ export function TableDesign({ table, tabKey }: { table: TableDef; tabKey: string
   };
 
   /**
+   * Sets a field's lookup. Allow Multiple Values changes the data (and can't be on a primary key):
+   * turning it off keeps each record's first value, after asking.
+   */
+  const applyLookup = async (f: Field, lookup: FieldLookup | undefined): Promise<boolean> => {
+    const was = isMultiValued(f);
+    const now = !!lookup?.multiple;
+    if (now && !was && f.primaryKey) {
+      await dialogs.alert("Allow Multiple Values", `'${f.name}' is the primary key, which can only hold one value per record. Choose another field, or remove the primary key first.`);
+      return false;
+    }
+    if (was && !now) {
+      const n = countMultiValueRecords(table, f.id);
+      if (n > 0) {
+        const ok = await dialogs.confirm(
+          "Allow Multiple Values",
+          `${n} record(s) have more than one value in '${f.name}'. If it stops allowing multiple values, only the first value of each is kept. Continue?`,
+          { okLabel: "Yes", danger: true },
+        );
+        if (!ok) return false;
+      }
+    }
+    let result = { trimmed: 0, unenforced: 0 };
+    mutate((t, d) => {
+      result = setFieldLookup(d, t, f.id, lookup);
+    });
+    if (now && !was) ws.setStatus(`'${f.name}' now allows multiple values.` + (result.unenforced ? " Its relationship no longer enforces referential integrity, which Access doesn't allow for multivalued fields." : ""));
+    else if (was && !now) ws.setStatus(`'${f.name}' holds one value per record now.` + (result.trimmed ? ` ${result.trimmed} record(s) kept only their first value.` : ""));
+    return true;
+  };
+
+  /**
    * Applies the Lookup Wizard: the field takes the type of the field it stores (a key stored from
    * an AutoNumber is a Number), gets its lookup, and optionally a relationship to the source table.
    */
@@ -242,10 +278,15 @@ export function TableDesign({ table, tabKey }: { table: TableDef; tabKey: string
         if (!ok) return;
       }
     }
-    // Data integrity needs a unique key and no values without a match.
+    if (r.lookup.multiple && f.primaryKey) {
+      await dialogs.alert("Lookup Wizard", `'${f.name}' is the primary key, which can only hold one value per record, so it can't allow multiple values.`);
+      return;
+    }
+    // Data integrity needs a unique key and no values without a match (and isn't possible for multivalued fields).
     let enforce = false;
     let note = "";
-    if (r.relate && src && bound) {
+    if (r.relate && src && bound && r.lookup.multiple) note = " The relationship doesn't enforce integrity: Access doesn't allow that for fields with multiple values.";
+    else if (r.relate && src && bound) {
       const keys = new Set(src.rows.map((row) => String(row[bound.id] ?? "")));
       const orphans = table.rows.filter((row) => row[f.id] !== null && row[f.id] !== undefined && row[f.id] !== "" && !keys.has(String(row[f.id]))).length;
       const unique = bound.primaryKey || bound.indexed === "YesNoDup";
@@ -257,7 +298,7 @@ export function TableDesign({ table, tabKey }: { table: TableDef; tabKey: string
       if (type !== f.type) changeFieldType(t, f.id, type);
       const field = t.fields.find((x) => x.id === f.id)!;
       if (type === "Number" && bound?.type === "Number" && bound.numberSize) field.numberSize = bound.numberSize;
-      field.lookup = r.lookup;
+      setFieldLookup(d, t, field.id, r.lookup);
       if (r.relate && src && bound) {
         d.relationships.push({ id: newId("rel"), fromTable: src.id, fromField: bound.id, toTable: t.id, toField: f.id, enforce });
       }
@@ -543,13 +584,7 @@ export function TableDesign({ table, tabKey }: { table: TableDef; tabKey: string
                   field={field}
                   onHelp={setHelp}
                   onWizard={() => setWizardFor(field.id)}
-                  onChange={(lookup) =>
-                    mutate((t) => {
-                      const f = t.fields.find((x) => x.id === field.id)!;
-                      if (lookup) f.lookup = lookup;
-                      else delete f.lookup;
-                    })
-                  }
+                  onChange={(lookup) => void applyLookup(field, lookup)}
                 />
               </table>
             ) : field ? (

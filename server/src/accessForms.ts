@@ -539,7 +539,8 @@ export function importTableLookups(db: JetDatabase, doc: ProjectDoc, out: Import
     }
     for (const g of groups) {
       const field = t.fields.find((f) => f.name.toLowerCase() === g.name.toLowerCase());
-      if (!field || !LOOKUP_TYPES.includes(field.type) || field.lookup) continue;
+      // (A multiple-value field already has a list of the values it holds; Access's own settings are better.)
+      if (!field || !LOOKUP_TYPES.includes(field.type) || (field.lookup && !field.lookup.multiple)) continue;
       const p = new Props(g.properties);
       const dc = p.num("DisplayControl", 109); // 109 text box, 110 list box, 111 combo box
       if (dc !== 110 && dc !== 111) continue;
@@ -553,6 +554,7 @@ export function importTableLookups(db: JetDatabase, doc: ProjectDoc, out: Import
         ...(c.boundColumn ? { boundColumn: c.boundColumn } : {}),
         ...(c.displayColumn ? { displayColumn: c.displayColumn } : {}),
         limitToList: p.flipped("LimitToList"),
+        ...(field.lookup?.multiple || p.flipped("AllowMultipleValues") ? { multiple: true } : {}),
       };
       count++;
     }

@@ -35,6 +35,7 @@ export function schemaForAi(doc: ProjectDoc, opts: { samples?: boolean } = {}): 
       if (f.required) bits.push("required");
       if (f.lookup?.rowSourceType === "values") bits.push(`choices: ${f.lookup.rowSource.split(/[;\n]/).map((s) => s.trim().replace(/^"|"$/g, "")).filter(Boolean).slice(0, 20).join(", ")}`);
       else if (f.lookup) bits.push(`looks up [${tableName(f.lookup.rowSource)}]${f.lookup.displayColumn ? `, showing ${f.lookup.displayColumn}` : ""}`);
+      if (f.lookup?.multiple) bits.push('allows multiple values, stored as one text value like "A, B" (filter with Like "*A*")');
       else if (opts.samples !== false && f.type === "ShortText") {
         const vals = fewValues(t, f.id);
         if (vals) bits.push(`values: ${vals.map((v) => JSON.stringify(v)).join(", ")}`);

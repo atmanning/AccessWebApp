@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import type { CellValue, ProjectDoc, ReportControl, ReportDef, ReportLayout } from "../../../shared/model";
+import { isMultiValued, splitMulti, type CellValue, type ProjectDoc, type ReportControl, type ReportDef, type ReportLayout } from "../../../shared/model";
 import type { ResultSet } from "../engine/engine";
 import { displayValue, isExpression, toExpr } from "../engine/expr";
 import { formatValue } from "../engine/values";
@@ -66,7 +66,10 @@ export function DesignedReport(props: {
     if (c.hideDuplicates && b.key === "detail" && b.prev && String(b.prev[i] ?? "") === String(v ?? "")) return { text: "" };
     if (c.type === "checkbox") return { checked: v === true || v === 1 || v === "Yes" };
     if (c.type === "image") return { imageSrc: v ? props.imageUrl(String(v)) : null };
-    const shown = v !== null && v !== undefined ? labels.get(c.id)?.get(String(v)) : undefined;
+    const map = labels.get(c.id);
+    // Several values (a multivalued field): each shown by its label.
+    if (map && isMultiValued(data.fields[i]) && v !== null && v !== undefined && v !== "") return { text: splitMulti(v, [...map.keys()]).map((x) => map.get(x) ?? x).join(", ") };
+    const shown = v !== null && v !== undefined ? map?.get(String(v)) : undefined;
     if (shown !== undefined) return { text: shown };
     return { text: c.format ? displayValue(toExpr(v), c.format) : formatValue(data.fields[i], v) };
   };

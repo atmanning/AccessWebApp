@@ -476,3 +476,9 @@ textarea.ps-input { height: auto; padding: 4px 6px; resize: vertical; }
 .fv-ctl.link .fc-input { color: #1a5fb4; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .unhide-cols { display: flex; flex-direction: column; gap: 6px; max-height: 60vh; overflow: auto; }
 .unhide-cols label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+
+/* Combo and list boxes for a field that allows multiple values. */
+.fc-check-item { display: flex; align-items: center; gap: 6px; }
+.fc-check-item input { margin: 0; }
+.fc-multi-combo { display: flex; align-items: center; cursor: default; overflow: hidden; }
+.fc-multi-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

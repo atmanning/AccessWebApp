@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import type { ProjectDoc } from "../../shared/model.js";
+import { isMultiValued, type Field, type ProjectDoc, type TableDef } from "../../shared/model.js";
 
 /** The JSON contract read by exporter/src/main/java/.../AccessExporter.java. */
 export interface ExportDocument {
@@ -27,6 +27,24 @@ export interface ExportDocument {
   queries: { name: string; sql: string }[];
 }
 
+/**
+ * How a field is written. A field that allows multiple values is a "complex" column in Access, which
+ * the exporter can't create, so it's written as text holding its values ("Red, Blue").
+ */
+function exportedType(t: TableDef, f: Field): Pick<ExportDocument["tables"][number]["columns"][number], "type" | "size" | "numberSize"> {
+  if (!isMultiValued(f)) return { type: f.type, size: f.size, numberSize: f.numberSize };
+  const long = t.rows.some((r) => String(r[f.id] ?? "").length > 255);
+  return long ? { type: "LongText" } : { type: "ShortText", size: 255 };
+}
+
+/** Notes for the person exporting: what the .accdb holds differently. */
+export function exportNotes(doc: ProjectDoc): string[] {
+  const multi = doc.tables.flatMap((t) => t.fields.filter(isMultiValued).map((f) => `${t.name}.${f.name}`));
+  return multi.length
+    ? [`${multi.join(", ")} ${multi.length === 1 ? "allows" : "allow"} multiple values; in the .accdb ${multi.length === 1 ? "it's a text field" : "they're text fields"} holding the values separated by commas (Access can't take multiple-value fields from other programs).`]
+    : [];
+}
+
 export function toExportDocument(doc: ProjectDoc): ExportDocument {
   const tableById = new Map(doc.tables.map((t) => [t.id, t]));
   return {
@@ -38,9 +56,7 @@ export function toExportDocument(doc: ProjectDoc): ExportDocument {
       description: t.description,
       columns: fields.map((f) => ({
         name: f.name,
-        type: f.type,
-        size: f.size,
-        numberSize: f.numberSize,
+        ...exportedType(t, f),
         // Access refuses a Required field that already holds blanks, so only keep the flag when the data satisfies it.
         required: f.required && t.rows.every((r) => r[f.id] !== null && r[f.id] !== undefined && r[f.id] !== ""),
         primaryKey: f.primaryKey,
@@ -57,6 +73,8 @@ export function toExportDocument(doc: ProjectDoc): ExportDocument {
       const ff = from?.fields.find((f) => f.id === r.fromField);
       const tf = to?.fields.find((f) => f.id === r.toField);
       if (!from || !to || !ff || !tf) return [];
+      // A multiple-value field is text in the .accdb, which can't be related to a key.
+      if (isMultiValued(ff) || isMultiValued(tf)) return [];
       // Only ask Access to enforce integrity when the data already satisfies it.
       const keys = new Set(from.rows.map((row) => row[ff.id]));
       const consistent = to.rows.every((row) => row[tf.id] === null || row[tf.id] === undefined || keys.has(row[tf.id]));
@@ -132,7 +150,7 @@ async function exportOnce(cfg: ExporterConfig, doc: ProjectDoc): Promise<Exporte
       child.stdin.on("error", () => { /* surfaced via close */ });
       child.stdin.end(JSON.stringify(toExportDocument(doc)));
     });
-    const notes = notesFrom(all);
+    const notes = [...exportNotes(doc), ...notesFrom(all)];
     return Object.assign(await fs.readFile(out), notes.length ? { notes } : {});
   } finally {
     await fs.rm(dir, { recursive: true, force: true });

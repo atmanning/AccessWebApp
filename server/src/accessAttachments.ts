@@ -4,11 +4,12 @@
  * An Attachment field comes across as an Image field: Access databases use them mostly for
  * photos (employees, products), and the first picture of each record is kept. Other files
  * (PDFs, documents) and extra pictures are counted in the notes. A multiple-value field comes
- * across as text, its values separated by "; ".
+ * across as a multivalued lookup (Allow Multiple Values), its values stored "a, b"; its list is the
+ * field's own lookup settings when Access has them (read with the other lookups), else the values used.
  */
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
-import { MAX_IMAGE_BYTES, type CellValue, type Field, type ProjectDoc } from "../../shared/model.js";
+import { joinMulti, MAX_IMAGE_BYTES, type CellValue, type Field, type ProjectDoc } from "../../shared/model.js";
 import { rid, unique } from "../../shared/exchange.js";
 import { imageType } from "./images.js";
 
@@ -74,8 +75,16 @@ export function importComplexFields(file: Buffer, doc: ProjectDoc, warnings: str
         rowFor = (j) => byKey.get(key(jetRows[j][pk[0].name])) ?? -1;
       }
 
-      const field: Field = { id: rid("f"), name: unique(column, new Set(table.fields.map((f) => f.name.toLowerCase()))), type: attachment ? "Image" : "ShortText" };
-      if (!attachment) field.size = 255;
+      // Multiple values: numbers (usually a related table's keys) or text.
+      const all = attachment ? [] : values.flatMap((v) => (Array.isArray(v) ? v.filter((x) => x !== null && x !== undefined) : []));
+      const numeric = all.length > 0 && all.every((x) => typeof x === "number" || (typeof x === "string" && /^-?\d+(\.\d+)?$/.test(x.trim())));
+      const field: Field = { id: rid("f"), name: unique(column, new Set(table.fields.map((f) => f.name.toLowerCase()))), type: attachment ? "Image" : numeric ? "Number" : "ShortText" };
+      if (!attachment && numeric) field.numberSize = all.every((x) => Number.isInteger(Number(x))) ? "Long" : "Double";
+      if (!attachment && !numeric) field.size = 255;
+      if (!attachment) {
+        const distinct = [...new Set(all.map((x) => String(x)))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        field.lookup = { display: "combo", rowSourceType: "values", rowSource: distinct.map((x) => `"${x.replace(/"/g, "")}"`).join(";").slice(0, 4000), multiple: true };
+      }
       table.fields.push(field);
       for (const r of table.rows) r[field.id] = null;
 
@@ -90,7 +99,7 @@ export function importComplexFields(file: Buffer, doc: ProjectDoc, warnings: str
           return;
         }
         if (!attachment) {
-          table.rows[ri][field.id] = v.map((x) => String(x)).join("; ").slice(0, 255) as CellValue;
+          table.rows[ri][field.id] = joinMulti(v.map((x) => String(x))).slice(0, 4000) as CellValue;
           return;
         }
         let kept = false;
@@ -111,7 +120,7 @@ export function importComplexFields(file: Buffer, doc: ProjectDoc, warnings: str
       if (attachment) {
         notes.push(`'${table.name}.${column}' (an Attachment field) came across as an Image field${pictures ? ` with ${pictures} picture${pictures === 1 ? "" : "s"}` : ""}.`);
         if (extra) notes.push(`${extra} other file${extra === 1 ? "" : "s"} in it (documents, or more than one picture per record) weren't imported.`);
-      } else notes.push(`'${table.name}.${column}' (a multiple-value field) came across as text, its values separated by "; ".`);
+      } else notes.push(`'${table.name}.${column}' came across as a field that allows multiple values.`);
       if (unmatched) notes.push(`${unmatched} record${unmatched === 1 ? "" : "s"} couldn't be matched, so ${unmatched === 1 ? "its" : "their"} values were left out.`);
       warnings[i] = notes.join(" ");
     }
