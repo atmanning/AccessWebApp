@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useLayout } from "../ui/layout";
 import { NAME_PATTERN, QUERY_TYPE_LABELS, TOTAL_OPTIONS, type CellValue, type QueryColumn, type QueryDef, type QueryType, type TableDef } from "../../../shared/model";
 import { runQuery, type ResultSet } from "../engine/engine";
@@ -1212,13 +1213,12 @@ export function QueryDesignView({ query, tabKey }: { query: QueryDef; tabKey: st
               <th>Criteria:</th>
               {cols.map((c, i) => (
                 <td key={i} className={colClass(i)}>
-                  <input
-                    defaultValue={c.criteria}
+                  <CriteriaInput
+                    saved={c.criteria ?? ""}
                     key={`${i}:${c.field}:${c.criteria}`}
                     disabled={!c.field || (c.field === "*" && !isStarTotal(c))}
                     placeholder={criteriaExample(c)}
-                    onBlur={(e) => e.target.value !== c.criteria && setCol(i, { criteria: e.target.value })}
-                    onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
+                    onCommit={(value) => setCol(i, { criteria: value })}
                   />
                 </td>
               ))}
@@ -1230,20 +1230,18 @@ export function QueryDesignView({ query, tabKey }: { query: QueryDef; tabKey: st
                   const v = c.or?.[r] ?? "";
                   return (
                     <td key={i} className={colClass(i)}>
-                      <input
-                        defaultValue={v}
+                      <CriteriaInput
+                        saved={v}
                         key={`or${r}:${i}:${c.field}:${v}`}
                         disabled={!c.field || (c.field === "*" && !isStarTotal(c))}
-                        aria-label={`Or ${r + 1}, column ${i + 1}`}
-                        onBlur={(e) => {
-                          if (e.target.value === v) return;
+                        ariaLabel={`Or ${r + 1}, column ${i + 1}`}
+                        onCommit={(value) => {
                           const or = [...(c.or ?? [])];
                           while (or.length <= r) or.push("");
-                          or[r] = e.target.value;
+                          or[r] = value;
                           while (or.length && !or[or.length - 1]) or.pop();
                           setCol(i, { or: or.length ? or : undefined });
                         }}
-                        onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()}
                       />
                     </td>
                   );
@@ -1311,6 +1309,56 @@ export function QueryDesignView({ query, tabKey }: { query: QueryDef; tabKey: st
         />
       )}
     </div>
+  );
+}
+
+/**
+ * A Criteria / or cell. It applies when you press Enter or Tab (or click away); while it holds
+ * a change that isn't applied yet, a note under it says so, since the preview waits for that.
+ */
+function CriteriaInput(props: { saved: string; disabled: boolean; placeholder?: string; ariaLabel?: string; onCommit: (value: string) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const [pending, setPending] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const place = () => {
+    const r = ref.current?.getBoundingClientRect();
+    if (r) setPos({ left: r.left, top: r.bottom + 2 });
+  };
+  return (
+    <>
+      <input
+        ref={ref}
+        defaultValue={props.saved}
+        disabled={props.disabled}
+        placeholder={props.placeholder}
+        aria-label={props.ariaLabel}
+        aria-describedby={pending ? "qd-crit-hint" : undefined}
+        onInput={(e) => {
+          const dirty = e.currentTarget.value !== props.saved;
+          if (dirty) place();
+          setPending(dirty);
+        }}
+        onBlur={(e) => {
+          setPending(false);
+          if (e.target.value !== props.saved) props.onCommit(e.target.value);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+          else if (e.key === "Escape") {
+            e.currentTarget.value = props.saved;
+            setPending(false);
+          }
+        }}
+      />
+      {pending &&
+        pos &&
+        createPortal(
+          <div id="qd-crit-hint" className="qd-crit-hint" role="status" style={{ left: pos.left, top: pos.top }}>
+            <kbd>Enter</kbd> or <kbd>Tab</kbd> to update preview
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }
 
