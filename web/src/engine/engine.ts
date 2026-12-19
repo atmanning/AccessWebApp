@@ -14,6 +14,8 @@ export interface ResultSet {
   rows: CellValue[][];
   /** Present when editing was requested: how each cell maps back to a table record. */
   edit?: QueryEditInfo;
+  /** A preview's count of all the records the query makes (when it could be counted). */
+  total?: number;
   /** The query pairs up big unjoined tables; `limited`: only the first CROSS_JOIN_LIMIT records were fetched. */
   crossJoin?: CrossJoin & { limited: boolean };
 }
@@ -265,6 +267,18 @@ export function queryRowsSync(doc: ProjectDoc, queryName: string): { columns: st
 }
 
 /** Runs one Access-SQL SELECT on an open engine database. */
+/** How many records a select query makes. */
+function countRows(db: Database, accessSql: string, refs?: SqlRefs): number | undefined {
+  try {
+    const sql = translateAccessSql(accessSql, refs).replace(/;\s*$/, "");
+    const r = db.exec(`SELECT COUNT(*) FROM (${sql})`);
+    const n = r[0]?.values[0]?.[0];
+    return typeof n === "number" ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function selectRows(db: Database, accessSql: string, max = 50_000, refs?: SqlRefs, sqlLimit?: number): { columns: string[]; rows: CellValue[][] } {
   let stmt;
   try {
@@ -311,6 +325,8 @@ export async function runQuery(
     refs?: SqlRefs;
     /** Fetch all the records of a query that pairs up big unjoined tables (otherwise only the first 100). */
     allowCrossJoin?: boolean;
+    /** A preview: fetch only `maxRows` records (SQLite stops there) and count how many there are in all (`total`). */
+    preview?: boolean;
   } = {},
 ): Promise<ResultSet> {
   if (!accessSql.trim()) throw new SqlSyntaxError("The query is empty. Add fields in Design View or type SQL.");
@@ -324,8 +340,15 @@ export async function runQuery(
     const updatable = opts.editable ? analyzeUpdatable(doc, accessSql) : null;
     const cross = findCrossJoin(doc, accessSql, opts.extraTables);
     const limit = cross && !opts.allowCrossJoin ? CROSS_JOIN_LIMIT : undefined;
-    const { columns, rows } = selectRows(db, updatable?.ok ? updatable.sql : accessSql, limit !== undefined ? Math.min(opts.maxRows ?? limit, limit) : opts.maxRows, refsFor(doc, opts.refs, opts.extraTables), limit);
+    const refs = refsFor(doc, opts.refs, opts.extraTables);
+    const sqlLimit = opts.preview && opts.maxRows ? Math.min(opts.maxRows, limit ?? Infinity) : limit;
+    const { columns, rows } = selectRows(db, updatable?.ok ? updatable.sql : accessSql, limit !== undefined ? Math.min(opts.maxRows ?? limit, limit) : opts.maxRows, refs, sqlLimit);
     const crossJoin = cross ? { crossJoin: { ...cross, limited: limit !== undefined && rows.length >= limit } } : {};
+    // A preview that filled up: how many records the query makes in all (not for a cross join, which could be millions).
+    if (opts.preview && !updatable) {
+      const total = sqlLimit !== undefined && rows.length >= sqlLimit && !cross ? countRows(db, accessSql, refs) : cross ? undefined : rows.length;
+      return { columns, fields: columns.map((c) => guessField(doc, c)), rows, ...crossJoin, ...(total !== undefined ? { total } : {}) };
+    }
     if (!updatable) return { columns, fields: columns.map((c) => guessField(doc, c)), rows, ...crossJoin };
     if (!updatable.ok) return { columns, fields: columns.map((c) => guessField(doc, c)), rows, edit: updatable, ...crossJoin };
 

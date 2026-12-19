@@ -20,6 +20,7 @@ import { Datasheet, type DatasheetHandle } from "./Datasheet";
 import { readSqlDesign, sourceFieldNames, type SqlReadState } from "./sqlDesignReader";
 import { useFieldLookups } from "./lookups";
 import { useRowHeight } from "./useRowHeight";
+import { QueryPreview } from "./QueryPreview";
 
 /** Runs a query and shows the results read-only. */
 export function QueryDatasheet({ query, tabKey }: { query: QueryDef; tabKey: string }) {
@@ -1252,6 +1253,7 @@ export function QueryDesignView({ query, tabKey }: { query: QueryDef; tabKey: st
           </tbody>
         </table>
       </div>
+      <QueryPreview query={query} type={type} problem={sqlDiverged ? null : problem} hasColumns={design.columns.some((c) => c.field)} touch={touch} />
       {appendPicker && (
         <AppendTargetDialog
           current={design.target}
